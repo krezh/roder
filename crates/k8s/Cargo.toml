@@ -13,7 +13,7 @@ roder-core = { workspace = true }
 kube = { workspace = true, default-features = true, features = ["runtime", "derive", "ws"] }
 k8s-openapi = { workspace = true, features = ["latest"] }
 rustls = { version = "0.23", default-features = false, features = [
-  "ring",
+  "aws_lc_rs",
   "std",
 ] }
 http = "1"

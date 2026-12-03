@@ -124,7 +124,7 @@ impl PinnedVerifier {
                 "Roder peer certificate did not use Ed25519".into(),
             ));
         }
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
         rustls::crypto::verify_tls13_signature(
             message,
             cert,
@@ -222,7 +222,7 @@ pub fn server_config(
     cert: &PeerCert,
     verifier: Arc<PinnedVerifier>,
 ) -> Result<ServerConfig, MtlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| MtlsError::Rustls(e.to_string()))?
@@ -235,7 +235,7 @@ pub fn client_config(
     cert: &PeerCert,
     verifier: Arc<PinnedVerifier>,
 ) -> Result<ClientConfig, MtlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| MtlsError::Rustls(e.to_string()))?

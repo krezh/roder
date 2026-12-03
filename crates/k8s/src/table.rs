@@ -406,7 +406,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn live_cluster_serves_service_tables_and_watch() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let access = crate::client::ClusterAccess::connect_with_default()
             .await
             .expect("connect to current cluster");

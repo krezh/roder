@@ -1474,7 +1474,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn live_service_snapshot_uses_server_table_schema() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let cluster = Arc::new(
             crate::client::ClusterAccess::connect_with_default()
                 .await

@@ -102,9 +102,9 @@ impl ClusterAccess {
     #[doc(hidden)]
     pub fn for_test() -> Arc<Self> {
         // Tests don't run main()'s provider install, and the server crate's test
-        // binary links both ring and aws-lc-rs — pick ring explicitly so building a
+        // binary links both ring and aws-lc-rs — pick aws-lc-rs explicitly so building a
         // test client doesn't panic on provider ambiguity. Idempotent across calls.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut base = Config::new("https://127.0.0.1:1".parse().unwrap());
         base.default_namespace = "default".into();
         let client = Client::try_from(base.clone()).expect("build test client");

@@ -202,7 +202,7 @@ serial_test = "4"
 # Native Rust CDP browser driver (Playwright-compatible API) used by the
 # tests/browser_smoke.rs E2E check. Alpha, unpublished (no crates.io
 # release yet) — pinned to a specific commit rather than a branch.
-rustwright = { git = "https://github.com/Skyvern-AI/rustwright", rev = "369c5b808c1182ea3e79dc5b1d20e6502d331d80" }
+rustwright = { git = "https://github.com/Skyvern-AI/rustwright", rev = "8c663b8d3bb6ebf2ad2d595734270ce62f852011" }
 
 [features]
 default = ["ssr"]

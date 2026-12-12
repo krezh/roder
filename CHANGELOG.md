@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.1](https://github.com/krezh/roder/compare/0.2.0...0.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **cargo:** update rust crate chrono (0.4.45 ➔ 0.4.46) ([#464](https://github.com/krezh/roder/issues/464)) ([446e890](https://github.com/krezh/roder/commit/446e890b0b51340534218561fbdb810edc20a3e9))
+* **cargo:** update rust crate croner (5.0.1 ➔ 5.0.2) ([#467](https://github.com/krezh/roder/issues/467)) ([752c0c4](https://github.com/krezh/roder/commit/752c0c419653ef733a939d8d9a7b2c0b9c977ceb))
+* **cargo:** update rust crate hyper-util (0.1.21 ➔ 0.1.22) ([#459](https://github.com/krezh/roder/issues/459)) ([d1137d3](https://github.com/krezh/roder/commit/d1137d3f715ede9531dee716bcd8241c572c7a9c))
+* **cargo:** update rust crate rand (0.10.4 ➔ 0.10.5) ([#458](https://github.com/krezh/roder/issues/458)) ([b3994e4](https://github.com/krezh/roder/commit/b3994e47621c3aba4c00c377fc94a80b7ddf4b3b))
+* **cargo:** update rust crate rustls (0.23.48 ➔ 0.23.49) ([#470](https://github.com/krezh/roder/issues/470)) ([5621d7a](https://github.com/krezh/roder/commit/5621d7a2bba1d0be53c5507525fbb60b18951779))
+* **cargo:** update rust crate serde (1.0.229 ➔ 1.0.230) ([#455](https://github.com/krezh/roder/issues/455)) ([c1fed32](https://github.com/krezh/roder/commit/c1fed32b1ce37d888f3182c4de6dde3309fa1e04))
+* **cargo:** update rust crate tokio (1.54.1 ➔ 1.54.2) ([#471](https://github.com/krezh/roder/issues/471)) ([60dab57](https://github.com/krezh/roder/commit/60dab57f785598266422fa661aad2bd49e9544f9))
+* **cargo:** update rust crate tonic (0.14.9 ➔ 0.14.10) ([#465](https://github.com/krezh/roder/issues/465)) ([f4c46e9](https://github.com/krezh/roder/commit/f4c46e956fd7adbcebdb01bc66e7c881838670d4))
+* **cargo:** update rust crate tonic-prost (0.14.9 ➔ 0.14.10) ([#466](https://github.com/krezh/roder/issues/466)) ([ef4b3ee](https://github.com/krezh/roder/commit/ef4b3ee2853c0c347b47e743a14436613296e672))
+* **cargo:** update rustwright digest (369c5b8 ➔ 8c663b8) ([#469](https://github.com/krezh/roder/issues/469)) ([4b5d587](https://github.com/krezh/roder/commit/4b5d5870467f8c3d01ed0d62593c4bda8e6bebea))
+* **container:** update image gcr.io/distroless/cc-debian13 (2ff50a5 ➔ d3060f1) ([#460](https://github.com/krezh/roder/issues/460)) ([fc82d44](https://github.com/krezh/roder/commit/fc82d44ed901ad7a09fcc52ed6c8fc234c2a04bd))
+
+
+### Miscellaneous Chores
+
+* **cargo:** lock file maintenance cargo.lock ([#457](https://github.com/krezh/roder/issues/457)) ([7c8b904](https://github.com/krezh/roder/commit/7c8b904cf3e2995e75d6595301cc0a43c918e28b))
+* **cargo:** lock file maintenance cargo.lock ([#462](https://github.com/krezh/roder/issues/462)) ([fd18ac9](https://github.com/krezh/roder/commit/fd18ac93cc013daa08d4161effb120246b3d7c68))
+* **cargo:** lock file maintenance cargo.lock ([#468](https://github.com/krezh/roder/issues/468)) ([557e79d](https://github.com/krezh/roder/commit/557e79da795f919ea5cfa4ec695f26b30b355bcb))
+* **cargo:** lock file maintenance cargo.lock ([#472](https://github.com/krezh/roder/issues/472)) ([548bc57](https://github.com/krezh/roder/commit/548bc576d6aa0d1dd35f0cabe2f9b711d8193b5c))
+* **cargo:** lock file maintenance cargo.lock ([#473](https://github.com/krezh/roder/issues/473)) ([da315c4](https://github.com/krezh/roder/commit/da315c4909dcf7b243b881ef11a4496d11bf1e30))
+
 ## [0.2.0](https://github.com/krezh/roder/compare/0.1.55...0.2.0) (2026-12-08)
 
 

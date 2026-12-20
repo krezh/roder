@@ -4308,8 +4308,8 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustwright"
-version = "0.3.2"
-source = "git+https://github.com/Skyvern-AI/rustwright?rev=5155fcbe07b96bce2a664495179eef6a4f642842#5155fcbe07b96bce2a664495179eef6a4f642842"
+version = "0.3.3"
+source = "git+https://github.com/Skyvern-AI/rustwright?rev=9d0c7a1c001807e9943fa2de1829b9306fcea2df#9d0c7a1c001807e9943fa2de1829b9306fcea2df"
 dependencies = [
  "rustwright-core",
  "serde",
@@ -4318,8 +4318,8 @@ dependencies = [
 
 [[package]]
 name = "rustwright-core"
-version = "0.3.2"
-source = "git+https://github.com/Skyvern-AI/rustwright?rev=5155fcbe07b96bce2a664495179eef6a4f642842#5155fcbe07b96bce2a664495179eef6a4f642842"
+version = "0.3.3"
+source = "git+https://github.com/Skyvern-AI/rustwright?rev=9d0c7a1c001807e9943fa2de1829b9306fcea2df#9d0c7a1c001807e9943fa2de1829b9306fcea2df"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

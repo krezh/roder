@@ -45,7 +45,7 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["fs", "trace", "compression-br"] }
 
 # Wasm
-wasm-bindgen = "0.2.130"
+wasm-bindgen = "0.2.131"
 console_error_panic_hook = "0.1"
 send_wrapper = "0.6"
 
@@ -145,13 +145,13 @@ http-body-util = { workspace = true, optional = true }
 send_wrapper = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
-wasm-bindgen-futures = { version = "0.4.80", optional = true }
-js-sys = { version = "0.3.107", optional = true }
+wasm-bindgen-futures = { version = "0.4.81", optional = true }
+js-sys = { version = "0.3.108", optional = true }
 gloo-net = { version = "0.8", default-features = false, features = [
   "http",
   "json",
 ], optional = true }
-web-sys = { version = "0.3.107", features = [
+web-sys = { version = "0.3.108", features = [
   "AbortController",
   "AbortSignal",
   "EventSource",

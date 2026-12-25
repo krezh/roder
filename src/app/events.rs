@@ -19,10 +19,11 @@ pub(crate) type UidSet = RwSignal<std::collections::BTreeSet<String>>;
 /// each fetch themselves from this one signal).
 pub(crate) type RowMap = RwSignal<HashMap<String, ResourceRow>>;
 
-/// Past-tense verb shown in the toast for each action (the toast icon already
-/// conveys success/failure, so these must not embed their own ✓/✕).
-fn action_label(action: &str) -> &str {
+/// Past-tense verb shown in toasts and the detail view for each action (both
+/// already convey success/failure, so these must not embed their own ✓/✕).
+pub(crate) fn action_label(action: &str) -> &str {
     match action {
+        "apply" => "Applied",
         "delete" => "Deleted",
         "evict" => "Evicted",
         "restart" => "Restarted",
@@ -357,6 +358,41 @@ pub(crate) fn apply_event(
                 Some(message),
                 ToastKind::Err,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_view_actions_have_readable_labels() {
+        for action in [
+            "apply",
+            "certificate-renew",
+            "cnpg-backup",
+            "cnpg-resume",
+            "cnpg-suspend",
+            "cronjob-resume",
+            "cronjob-suspend",
+            "cronjob-trigger",
+            "csr-approve",
+            "csr-deny",
+            "delete",
+            "eso-refresh",
+            "flux-force",
+            "flux-reconcile",
+            "flux-reconcile-with-source",
+            "flux-reset",
+            "flux-resume",
+            "flux-suspend",
+            "job-rerun",
+            "kopiur-snapshot-now",
+            "restart",
+            "scale",
+        ] {
+            assert_ne!(action_label(action), action);
         }
     }
 }

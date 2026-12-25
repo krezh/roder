@@ -6,6 +6,7 @@ use roder_core::{
     TalosNode,
 };
 
+use crate::app::events::action_label;
 use crate::app::hooks::use_sse_subscription;
 use crate::app::state::{Catalog, DetailTarget};
 use crate::app::util::json::json_str;
@@ -156,7 +157,8 @@ impl ResourceDetailController {
             }
             match data::post_action(&body).await {
                 Ok(_) => {
-                    self.status.set(Some(Ok(format!("{action} requested"))));
+                    let message = format!("{} {}", action_label(action), target.name);
+                    self.status.set(Some(Ok(message)));
                     if action == "delete" {
                         on_delete();
                     }

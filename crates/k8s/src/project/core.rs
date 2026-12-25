@@ -4,7 +4,7 @@
 use roder_core::RowStatus;
 use serde_json::Value;
 
-use crate::metrics::PvcUsage;
+use crate::metrics::{parse_quantity, PvcUsage};
 
 use super::accessors::{data_count, int_at, intstr_at, str_at};
 use super::format::{endpoints_summary, hpa_targets, human_bytes, short_access_mode};
@@ -394,10 +394,85 @@ pub(crate) fn pdb_cells(data: &Value) -> (Vec<String>, RowStatus) {
     (vec![min, max, allowed.unwrap_or_default().to_string()], st)
 }
 
+/// Percentage of a quota at which its row turns to a warning.
+const QUOTA_WARN_PERCENT: f64 = 90.0;
+
+/// Summarise a ResourceQuota by its fullest resource, since that is the one
+/// that will start rejecting new objects first. Limits of zero forbid a
+/// resource outright rather than filling up, so they don't count.
+pub(crate) fn resource_quota_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let Some(hard) = data.pointer("/status/hard").and_then(Value::as_object) else {
+        return (vec!["n/a".into(), String::new()], RowStatus::Pending);
+    };
+    let fullest = hard
+        .iter()
+        .filter_map(|(resource, limit)| {
+            let limit = limit.as_str()?;
+            let used = data
+                .pointer("/status/used")
+                .and_then(|used| used.get(resource))
+                .and_then(Value::as_str)
+                .unwrap_or("0");
+            let maximum = parse_quantity(limit).filter(|maximum| *maximum > 0.0)?;
+            let percent = parse_quantity(used)? / maximum * 100.0;
+            Some((percent, format!("{resource} {used}/{limit}")))
+        })
+        .max_by(|(left, _), (right, _)| left.total_cmp(right));
+    let Some((percent, label)) = fullest else {
+        return (vec!["n/a".into(), String::new()], RowStatus::Ok);
+    };
+    let st = if percent >= 100.0 {
+        RowStatus::Error
+    } else if percent >= QUOTA_WARN_PERCENT {
+        RowStatus::Warn
+    } else {
+        RowStatus::Ok
+    };
+    // Rounded down so that 100 always means the limit has been reached.
+    let percent = percent.clamp(0.0, 999.0).floor();
+    (vec![format!("{percent:.0}"), label], st)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn resource_quota_reports_its_fullest_resource() {
+        let quota = |hard: Value, used: Value| {
+            resource_quota_cells(&json!({"status": {"hard": hard, "used": used}}))
+        };
+        let cells = |percent: &str, label: &str| vec![percent.to_string(), label.to_string()];
+
+        assert_eq!(
+            quota(
+                json!({"pods": "1k", "requests.cpu": "2", "requests.memory": "4Gi"}),
+                json!({"pods": "3", "requests.cpu": "1500m", "requests.memory": "1Gi"})
+            ),
+            (cells("75", "requests.cpu 1500m/2"), RowStatus::Ok)
+        );
+        assert_eq!(
+            quota(json!({"pods": "10"}), json!({"pods": "9"})),
+            (cells("90", "pods 9/10"), RowStatus::Warn)
+        );
+        assert_eq!(
+            quota(json!({"pods": "1k"}), json!({"pods": "999"})),
+            (cells("99", "pods 999/1k"), RowStatus::Warn)
+        );
+        assert_eq!(
+            quota(json!({"pods": "10"}), json!({"pods": "12"})),
+            (cells("120", "pods 12/10"), RowStatus::Error)
+        );
+        assert_eq!(
+            quota(json!({"services.loadbalancers": "0"}), json!({})),
+            (cells("n/a", ""), RowStatus::Ok)
+        );
+        assert_eq!(
+            resource_quota_cells(&json!({"spec": {"hard": {"pods": "10"}}})),
+            (cells("n/a", ""), RowStatus::Pending)
+        );
+    }
 
     #[test]
     fn uncovered_core_projectors_preserve_cells_and_health() {

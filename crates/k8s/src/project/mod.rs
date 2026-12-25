@@ -31,8 +31,8 @@ use self::certmanager::{acme_state_cells, certificate_cells, certrequest_cells, 
 use self::cnpg::{backup_cells, cluster_cells, pooler_cells, scheduled_backup_cells};
 use self::core::{
     configmap_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells, ingress_cells,
-    namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells, secret_cells, service_cells,
-    storageclass_cells, volumeattachment_cells,
+    namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells, resource_quota_cells,
+    secret_cells, service_cells, storageclass_cells, volumeattachment_cells,
 };
 use self::eso::{cluster_external_secret_cells, eso_generic_cells, external_secret_cells};
 use self::flux::ready_message_cells;
@@ -325,6 +325,7 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ),
         ("", "Secret") => view!(&["Type", "Data"], Plain(secret_cells)),
         ("", "ConfigMap") => view!(&["Data"], Plain(configmap_cells)),
+        ("", "ResourceQuota") => view!(&["%Used", "Fullest"], Plain(resource_quota_cells)),
         ("", "Event") => view!(
             &["Last Seen", "Type", "Reason", "Object", "Message"],
             Plain(event_cells)
@@ -625,11 +626,11 @@ fn enhancement_headers(group: &str, kind: &str) -> &'static [&'static str] {
             "Restarts", "CPU", "%CPU/R", "%CPU/L", "MEM", "%MEM/R", "%MEM/L", "IP", "Node",
         ],
         ("", "PersistentVolumeClaim") => &["Usage", "Mount"],
-        ("", "Event") | ("batch", "CronJob") | ("storage.k8s.io", "VolumeAttachment") => {
-            explicit_view(group, kind)
-                .map(|view| view.headers)
-                .unwrap_or(&[])
-        }
+        ("", "Event" | "ResourceQuota")
+        | ("batch", "CronJob")
+        | ("storage.k8s.io", "VolumeAttachment") => explicit_view(group, kind)
+            .map(|view| view.headers)
+            .unwrap_or(&[]),
         _ => explicit_view(group, kind)
             .filter(|view| view.custom_columns)
             .map(|view| view.headers)
@@ -656,6 +657,10 @@ fn enhancement_values(
         }
         ("", "Event") => {
             let (cells, status) = event_cells(data);
+            (cells, vec![], status)
+        }
+        ("", "ResourceQuota") => {
+            let (cells, status) = resource_quota_cells(data);
             (cells, vec![], status)
         }
         ("batch", "CronJob") => {
@@ -1601,6 +1606,54 @@ mod tests {
                 "Active"
             ]
         );
+    }
+
+    #[test]
+    fn resource_quota_layout_adds_utilization_beside_the_server_columns() {
+        let definitions = [
+            column("Name", 0),
+            column("Request", 0),
+            column("Limit", 0),
+            column("Age", 0),
+        ];
+        let layout = table_layout("", "ResourceQuota", true, &definitions);
+        assert_eq!(
+            layout.columns,
+            [
+                "Namespace",
+                "Name",
+                "Request",
+                "Limit",
+                "%Used",
+                "Fullest",
+                "Age"
+            ]
+        );
+        let table_row = TableRow {
+            cells: vec![
+                json!("compute"),
+                json!("pods: 10/10"),
+                json!(""),
+                json!("2d"),
+            ],
+            object: Some(
+                serde_json::from_value(json!({
+                    "apiVersion": "v1",
+                    "kind": "ResourceQuota",
+                    "metadata": {"name": "compute", "namespace": "jobs", "uid": "quota-1"},
+                    "spec": {"hard": {"pods": "10"}},
+                    "status": {"hard": {"pods": "10"}, "used": {"pods": "10"}}
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        };
+        let row = project_table_row("", "ResourceQuota", &layout, &table_row, None, None)
+            .unwrap()
+            .0;
+
+        assert_eq!(&row.cells[2..6], ["pods: 10/10", "", "100", "pods 10/10"]);
+        assert_eq!(row.status, RowStatus::Error);
     }
 
     #[test]

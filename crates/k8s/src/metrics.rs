@@ -258,9 +258,58 @@ pub fn parse_mem(s: &str) -> f64 {
     s.parse::<f64>().unwrap_or(0.0)
 }
 
+/// Parse any Kubernetes quantity into its base unit ("500m" -> 0.5, "1k" ->
+/// 1000, "2Gi" -> bytes). `None` when the text isn't a quantity.
+pub fn parse_quantity(s: &str) -> Option<f64> {
+    const SUFFIXES: &[(&str, f64)] = &[
+        ("Ki", 1024.0),
+        ("Mi", 1_048_576.0),
+        ("Gi", 1_073_741_824.0),
+        ("Ti", 1_099_511_627_776.0),
+        ("Pi", 1_125_899_906_842_624.0),
+        ("Ei", 1_152_921_504_606_846_976.0),
+        ("n", 1e-9),
+        ("u", 1e-6),
+        ("m", 1e-3),
+        ("k", 1e3),
+        ("M", 1e6),
+        ("G", 1e9),
+        ("T", 1e12),
+        ("P", 1e15),
+        ("E", 1e18),
+    ];
+    let (number, multiplier) = SUFFIXES
+        .iter()
+        .find_map(|(suffix, multiplier)| Some((s.strip_suffix(suffix)?, *multiplier)))
+        .unwrap_or((s, 1.0));
+    number
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+        .map(|value| value * multiplier)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quantities_parse_across_units() {
+        for (text, expected) in [
+            ("3", 3.0),
+            ("500m", 0.5),
+            ("1k", 1e3),
+            ("2Gi", 2.0 * 1024.0 * 1024.0 * 1024.0),
+            ("1E", 1e18),
+            ("1e3", 1e3),
+        ] {
+            assert_eq!(parse_quantity(text), Some(expected), "{text}");
+        }
+        for text in ["", "Gi", "lots", "inf"] {
+            assert_eq!(parse_quantity(text), None, "{text}");
+        }
+    }
+
     use crate::test_alloc::min_delta;
     use serde_json::json;
 

@@ -21,7 +21,7 @@ pub(crate) enum ColumnKind {
     /// A literal `true`/`false`, painted by the value itself — green for
     /// "true", amber for "false" — rather than by the row's status.
     Bool,
-    /// Usage as a percentage of the pod's request/limit: tinted by value
+    /// Usage as a percentage of a request, limit or quota: tinted by value
     /// (see `util::color::pct_thresh_color`) and drawn with a saturation bar.
     /// Also a metric, so it carries a trend arrow and never flashes.
     Percent,
@@ -55,7 +55,7 @@ pub(crate) fn column_kind(column: &str) -> ColumnKind {
         "Age" => ColumnKind::Age,
         "Phase" | "Status" | "Ready" => ColumnKind::Status,
         "Mount" | "Attached" => ColumnKind::Bool,
-        "%CPU/R" | "%CPU/L" | "%MEM/R" | "%MEM/L" => ColumnKind::Percent,
+        "%CPU/R" | "%CPU/L" | "%MEM/R" | "%MEM/L" | "%Used" => ColumnKind::Percent,
         _ if column.starts_with("CPU") || column.starts_with("MEM") || column.starts_with('%') => {
             ColumnKind::Metric
         }
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn saturation_percentages_outrank_the_generic_metric_prefix() {
-        for column in ["%CPU/R", "%CPU/L", "%MEM/R", "%MEM/L"] {
+        for column in ["%CPU/R", "%CPU/L", "%MEM/R", "%MEM/L", "%Used"] {
             assert_eq!(column_kind(column), ColumnKind::Percent);
         }
     }

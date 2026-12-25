@@ -7,7 +7,10 @@ use serde_json::Value;
 use crate::metrics::{parse_quantity, PvcUsage};
 
 use super::accessors::{data_count, int_at, intstr_at, str_at};
-use super::format::{endpoints_summary, hpa_targets, human_bytes, short_access_mode};
+use super::format::{
+    endpoints_summary, hpa_targets, human_bytes, items, selector_summary, short_access_mode,
+    strings,
+};
 use super::status::{
     cond_to_status, condition_is, condition_message, condition_reason, condition_status,
     status_generation_is_stale,
@@ -407,6 +410,85 @@ pub(crate) fn csr_cells(data: &Value) -> (Vec<String>, RowStatus) {
     (vec![state.label().to_string()], st)
 }
 
+/// One line per rule: who may connect, and on which ports. A direction the policy
+/// doesn't isolate is left empty; an isolated one without rules denies everything.
+pub(crate) fn k8s_network_policy_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let types = strings(data.pointer("/spec/policyTypes"));
+    let isolates = |direction: &str, rules: &str| match types.is_empty() {
+        true => direction == "Ingress" || data.pointer(rules).is_some(),
+        false => types.iter().any(|type_| type_ == direction),
+    };
+    let summarize = |direction: &str, rules_path: &str, peers_key: &str| {
+        if !isolates(direction, rules_path) {
+            return String::new();
+        }
+        let rules = items(data.pointer(rules_path))
+            .map(|rule| {
+                let peers = items(rule.get(peers_key))
+                    .map(network_peer)
+                    .collect::<Vec<_>>();
+                let ports = items(rule.get("ports"))
+                    .map(network_port)
+                    .collect::<Vec<_>>();
+                let peers = if peers.is_empty() {
+                    "anyone".to_string()
+                } else {
+                    peers.join(" or ")
+                };
+                if ports.is_empty() {
+                    peers
+                } else {
+                    format!("{peers} on {}", ports.join(", "))
+                }
+            })
+            .collect::<Vec<_>>();
+        if rules.is_empty() {
+            "deny all".to_string()
+        } else {
+            rules.join("\n")
+        }
+    };
+    (
+        vec![
+            summarize("Ingress", "/spec/ingress", "from"),
+            summarize("Egress", "/spec/egress", "to"),
+        ],
+        RowStatus::Ok,
+    )
+}
+
+fn network_peer(peer: &Value) -> String {
+    if let Some(cidr) = str_at(peer, &["ipBlock", "cidr"]) {
+        let except = strings(peer.pointer("/ipBlock/except"));
+        return if except.is_empty() {
+            cidr
+        } else {
+            format!("{cidr} except {}", except.join(", "))
+        };
+    }
+    let selector = |key: &str, scope: &str| {
+        peer.get(key)
+            .map(|selector| format!("{scope} {}", selector_summary(Some(selector)).join(", ")))
+    };
+    [
+        selector("namespaceSelector", "namespaces"),
+        selector("podSelector", "pods"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" + ")
+}
+
+fn network_port(port: &Value) -> String {
+    let protocol = str_at(port, &["protocol"]).unwrap_or_else(|| "TCP".to_string());
+    match (intstr_at(port, &["port"]), int_at(port, &["endPort"])) {
+        (Some(first), Some(last)) => format!("{first}-{last}/{protocol}"),
+        (Some(port), None) => format!("{port}/{protocol}"),
+        (None, _) => protocol,
+    }
+}
+
 /// A CRD serves its kind once its names are accepted and it is Established.
 pub(crate) fn crd_cells(data: &Value) -> (Vec<String>, RowStatus) {
     let row = |state: &str, message: String, status| (vec![state.to_string(), message], status);
@@ -501,6 +583,39 @@ pub(crate) fn resource_quota_cells(data: &Value) -> (Vec<String>, RowStatus) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn network_policy_lists_peers_ports_and_isolation() {
+        let policy = json!({"spec": {
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [
+                {
+                    "from": [
+                        {
+                            "namespaceSelector": {"matchLabels": {"team": "web"}},
+                            "podSelector": {}
+                        },
+                        {"ipBlock": {"cidr": "10.0.0.0/8", "except": ["10.1.0.0/16"]}}
+                    ],
+                    "ports": [{"port": 80}, {"port": 8000, "endPort": 8100, "protocol": "UDP"}]
+                },
+                {"ports": [{"port": "metrics", "protocol": "TCP"}]}
+            ]
+        }});
+        let (cells, status) = k8s_network_policy_cells(&policy);
+        assert_eq!(
+            cells,
+            [
+                "namespaces team=web + pods everything or 10.0.0.0/8 except 10.1.0.0/16 \
+                 on 80/TCP, 8000-8100/UDP\nanyone on metrics/TCP",
+                "deny all"
+            ]
+        );
+        assert_eq!(status, RowStatus::Ok);
+
+        let implicit = json!({"spec": {"ingress": [{}]}});
+        assert_eq!(k8s_network_policy_cells(&implicit).0, ["anyone", ""]);
+    }
 
     #[test]
     fn crd_status_covers_naming_termination_and_served_versions() {

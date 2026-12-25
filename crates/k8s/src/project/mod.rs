@@ -39,8 +39,9 @@ use self::cnpg::{
 };
 use self::core::{
     configmap_cells, crd_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells,
-    hpa_cells, ingress_cells, namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells,
-    resource_quota_cells, secret_cells, service_cells, storageclass_cells, volumeattachment_cells,
+    hpa_cells, ingress_cells, k8s_network_policy_cells, namespace_cells, node_cells, pdb_cells,
+    pv_cells, pvc_cells, resource_quota_cells, secret_cells, service_cells, storageclass_cells,
+    volumeattachment_cells,
 };
 use self::eso::{cluster_external_secret_cells, eso_generic_cells, external_secret_cells};
 use self::flux::ready_message_cells;
@@ -468,6 +469,9 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("", "Secret") => view!(&["Type", "Data"], Plain(secret_cells)),
         ("", "ConfigMap") => view!(&["Data"], Plain(configmap_cells)),
         ("", "ResourceQuota") => view!(&["%Used", "Fullest"], Plain(resource_quota_cells)),
+        ("networking.k8s.io", "NetworkPolicy") => {
+            view!(&["Ingress", "Egress"], Plain(k8s_network_policy_cells))
+        }
         ("certificates.k8s.io", "CertificateSigningRequest") => {
             view!(&["Condition"], Plain(csr_cells))
         }
@@ -778,6 +782,7 @@ fn enhancement_headers(group: &str, kind: &str) -> &'static [&'static str] {
         | ("batch", "CronJob")
         | ("certificates.k8s.io", "CertificateSigningRequest")
         | ("apiextensions.k8s.io", "CustomResourceDefinition")
+        | ("networking.k8s.io", "NetworkPolicy")
         | ("storage.k8s.io", "VolumeAttachment") => explicit_view(group, kind)
             .map(|view| view.headers)
             .unwrap_or(&[]),
@@ -811,6 +816,10 @@ fn enhancement_values(
         }
         ("", "ResourceQuota") => {
             let (cells, status) = resource_quota_cells(data);
+            (cells, vec![], status)
+        }
+        ("networking.k8s.io", "NetworkPolicy") => {
+            let (cells, status) = k8s_network_policy_cells(data);
             (cells, vec![], status)
         }
         ("certificates.k8s.io", "CertificateSigningRequest") => {

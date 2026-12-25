@@ -103,6 +103,65 @@ pub(crate) fn pooler_cells(data: &Value) -> (Vec<String>, RowStatus) {
     )
 }
 
+/// The Barman Cloud plugin tracks one recovery window per backed-up server. With
+/// several, the cells show the worst: the oldest last backup and the latest
+/// first recovery point.
+pub(crate) fn object_store_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let destination = str_at(data, &["spec", "configuration", "destinationPath"]);
+    let retention = str_at(data, &["spec", "retentionPolicy"]).unwrap_or_default();
+    let windows = data
+        .pointer("/status/serverRecoveryWindow")
+        .and_then(Value::as_object);
+
+    let mut servers = Vec::new();
+    let mut recoverable = Vec::new();
+    let mut backups = Vec::new();
+    let mut failing = Vec::new();
+    for (server, window) in windows.into_iter().flatten() {
+        let time = |key| {
+            let value = str_at(window, &[key])?;
+            Some((parse_timestamp(&value)?, value))
+        };
+        let succeeded = time("lastSuccessfulBackupTime");
+        let failed = time("lastFailedBackupTime");
+        if failed.is_some() && failed > succeeded {
+            failing.push(server.as_str());
+        }
+        servers.push(server.as_str());
+        recoverable.extend(time("firstRecoverabilityPoint"));
+        backups.extend(succeeded);
+    }
+
+    let status = if !failing.is_empty() {
+        RowStatus::Error
+    } else if servers.is_empty() {
+        RowStatus::Unknown
+    } else if backups.len() < servers.len() {
+        RowStatus::Pending
+    } else {
+        RowStatus::Ok
+    };
+    let message = if failing.is_empty() {
+        String::new()
+    } else {
+        format!("Last backup failed: {}", failing.join(", "))
+    };
+    let text = |time: Option<(time::OffsetDateTime, String)>| {
+        time.map(|(_, value)| value).unwrap_or_default()
+    };
+    (
+        vec![
+            destination.unwrap_or_default(),
+            retention,
+            servers.join("\n"),
+            text(recoverable.into_iter().max()),
+            text(backups.into_iter().min()),
+            message,
+        ],
+        status,
+    )
+}
+
 fn cluster_phase_status(phase: &str, ready: i64, instances: i64) -> RowStatus {
     let phase = phase.to_ascii_lowercase();
     if phase.contains("unrecoverable")
@@ -149,6 +208,54 @@ fn replica_status(ready: i64, instances: i64) -> RowStatus {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn object_store_health_follows_the_latest_backup_of_each_server() {
+        let store = |windows: Value| {
+            json!({
+                "spec": {
+                    "retentionPolicy": "14d",
+                    "configuration": {"destinationPath": "s3://cnpg/"}
+                },
+                "status": {"serverRecoveryWindow": windows}
+            })
+        };
+        let healthy = json!({
+            "firstRecoverabilityPoint": "2026-12-11T00:34:53Z",
+            "lastFailedBackupTime": "2026-10-13T23:48:21Z",
+            "lastSuccessfulBackupTime": "2026-12-25T00:34:46Z"
+        });
+        let failing = json!({
+            "firstRecoverabilityPoint": "2026-12-12T00:00:00Z",
+            "lastFailedBackupTime": "2026-12-25T00:00:00Z",
+            "lastSuccessfulBackupTime": "2026-12-24T00:00:00Z"
+        });
+
+        let (cells, status) = object_store_cells(&store(json!({"postgres": healthy})));
+        assert_eq!(
+            cells,
+            [
+                "s3://cnpg/",
+                "14d",
+                "postgres",
+                "2026-12-11T00:34:53Z",
+                "2026-12-25T00:34:46Z",
+                ""
+            ]
+        );
+        assert_eq!(status, RowStatus::Ok);
+
+        let both = store(json!({"a": healthy, "b": failing}));
+        let (cells, status) = object_store_cells(&both);
+        assert_eq!(cells[3], "2026-12-12T00:00:00Z");
+        assert_eq!(cells[4], "2026-12-24T00:00:00Z");
+        assert_eq!(cells[5], "Last backup failed: b");
+        assert_eq!(status, RowStatus::Error);
+
+        let never = store(json!({"postgres": {}}));
+        assert_eq!(object_store_cells(&never).1, RowStatus::Pending);
+        assert_eq!(object_store_cells(&json!({})).1, RowStatus::Unknown);
+    }
 
     #[test]
     fn healthy_cluster_surfaces_instance_readiness() {

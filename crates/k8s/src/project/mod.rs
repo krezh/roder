@@ -32,7 +32,9 @@ use self::certmanager::{acme_state_cells, certificate_cells, certrequest_cells, 
 use self::cilium::{
     bgp_cluster_cells, bgp_node_cells, bgp_peer_config_cells, load_balancer_pool_cells,
 };
-use self::cnpg::{backup_cells, cluster_cells, pooler_cells, scheduled_backup_cells};
+use self::cnpg::{
+    backup_cells, cluster_cells, object_store_cells, pooler_cells, scheduled_backup_cells,
+};
 use self::core::{
     configmap_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells,
     ingress_cells, namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells,
@@ -221,6 +223,17 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("postgresql.cnpg.io", "Pooler") => custom_view!(
             &["Cluster", "Type", "Instances", "Phase", "Reason"],
             Plain(pooler_cells)
+        ),
+        ("barmancloud.cnpg.io", "ObjectStore") => custom_view!(
+            &[
+                "Destination",
+                "Retention",
+                "Servers",
+                "First Recoverable",
+                "Last Backup",
+                "Message"
+            ],
+            Plain(object_store_cells)
         ),
         ("kopiur.home-operations.com", "SnapshotPolicy") => custom_view!(
             &[

@@ -162,6 +162,30 @@ pub(crate) fn object_store_cells(data: &Value) -> (Vec<String>, RowStatus) {
     )
 }
 
+pub(crate) fn failover_quorum_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let method = str_at(data, &["status", "method"]).unwrap_or_default();
+    let primary = str_at(data, &["status", "primary"]).unwrap_or_default();
+    let required = int_at(data, &["status", "standbyNumber"]).unwrap_or(0);
+    let standbys = data
+        .pointer("/status/standbyNames")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    let status = if primary.is_empty() {
+        RowStatus::Pending
+    } else if (standbys.len() as i64) < required {
+        RowStatus::Warn
+    } else {
+        RowStatus::Ok
+    };
+    (
+        vec![primary, method, required.to_string(), standbys.join("\n")],
+        status,
+    )
+}
+
 fn cluster_phase_status(phase: &str, ready: i64, instances: i64) -> RowStatus {
     let phase = phase.to_ascii_lowercase();
     if phase.contains("unrecoverable")
@@ -255,6 +279,23 @@ mod tests {
         let never = store(json!({"postgres": {}}));
         assert_eq!(object_store_cells(&never).1, RowStatus::Pending);
         assert_eq!(object_store_cells(&json!({})).1, RowStatus::Unknown);
+    }
+
+    #[test]
+    fn failover_quorum_warns_when_standbys_run_short() {
+        let quorum = |required: i64| {
+            json!({"status": {
+                "method": "ANY",
+                "primary": "app-1",
+                "standbyNumber": required,
+                "standbyNames": ["app-2", "app-3"]
+            }})
+        };
+        let (cells, status) = failover_quorum_cells(&quorum(1));
+        assert_eq!(cells, ["app-1", "ANY", "1", "app-2\napp-3"]);
+        assert_eq!(status, RowStatus::Ok);
+        assert_eq!(failover_quorum_cells(&quorum(3)).1, RowStatus::Warn);
+        assert_eq!(failover_quorum_cells(&json!({})).1, RowStatus::Pending);
     }
 
     #[test]

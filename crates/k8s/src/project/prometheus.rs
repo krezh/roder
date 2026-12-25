@@ -3,7 +3,7 @@
 use roder_core::RowStatus;
 use serde_json::Value;
 
-use super::accessors::{int_at, str_at};
+use super::accessors::{int_at, intstr_at, str_at};
 use super::status::{condition, condition_from, status_generation_is_stale};
 
 pub(crate) fn prometheus_cells(data: &Value) -> (Vec<String>, RowStatus) {
@@ -71,6 +71,120 @@ pub(crate) fn prometheus_rule_cells(data: &Value) -> (Vec<String>, RowStatus) {
         ],
         status,
     )
+}
+
+pub(crate) fn service_monitor_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    monitor_cells(data, "/spec/endpoints")
+}
+
+pub(crate) fn pod_monitor_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    monitor_cells(data, "/spec/podMetricsEndpoints")
+}
+
+fn monitor_cells(data: &Value, endpoints_path: &str) -> (Vec<String>, RowStatus) {
+    let endpoints = items(data.pointer(endpoints_path)).collect::<Vec<_>>();
+    let scraped = endpoints
+        .iter()
+        .map(|endpoint| {
+            let port = str_at(endpoint, &["port"])
+                .or_else(|| intstr_at(endpoint, &["targetPort"]))
+                .or_else(|| intstr_at(endpoint, &["portNumber"]))
+                .unwrap_or_default();
+            let path = str_at(endpoint, &["path"]).unwrap_or_else(|| "/metrics".to_string());
+            format!("{port}{path}")
+        })
+        .collect::<Vec<_>>();
+    let mut intervals = endpoints
+        .iter()
+        .filter_map(|endpoint| str_at(endpoint, &["interval"]))
+        .collect::<Vec<_>>();
+    intervals.dedup();
+    target_cells(
+        data,
+        selector_summary(data.pointer("/spec/selector")),
+        scraped,
+        intervals.join("\n"),
+    )
+}
+
+pub(crate) fn probe_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let mut targets = strings(data.pointer("/spec/targets/staticConfig/static"));
+    if data.pointer("/spec/targets/ingress").is_some() {
+        targets.push(format!(
+            "Ingress: {}",
+            selector_summary(data.pointer("/spec/targets/ingress/selector")).join(", ")
+        ));
+    }
+    let module = str_at(data, &["spec", "module"]).into_iter().collect();
+    let interval = str_at(data, &["spec", "interval"]).unwrap_or_default();
+    target_cells(data, targets, module, interval)
+}
+
+pub(crate) fn scrape_config_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let mut targets = items(data.pointer("/spec/staticConfigs"))
+        .flat_map(|config| strings(config.get("targets")))
+        .collect::<Vec<_>>();
+    let discovery = data.get("spec").and_then(Value::as_object);
+    for (key, value) in discovery.into_iter().flatten() {
+        let Some(provider) = key.strip_suffix("SDConfigs") else {
+            continue;
+        };
+        let count = items(Some(value)).count();
+        if count > 0 {
+            targets.push(format!("{provider} discovery ({count})"));
+        }
+    }
+    let path = str_at(data, &["spec", "metricsPath"]).unwrap_or_else(|| "/metrics".to_string());
+    let interval = str_at(data, &["spec", "scrapeInterval"]).unwrap_or_default();
+    target_cells(data, targets, vec![path], interval)
+}
+
+/// An empty interval means the selecting Prometheus's default applies.
+fn target_cells(
+    data: &Value,
+    targets: Vec<String>,
+    endpoints: Vec<String>,
+    interval: String,
+) -> (Vec<String>, RowStatus) {
+    let (state, message, status) = binding_health(data);
+    (
+        vec![
+            targets.join("\n"),
+            endpoints.join("\n"),
+            interval,
+            state,
+            message,
+        ],
+        status,
+    )
+}
+
+fn selector_summary(selector: Option<&Value>) -> Vec<String> {
+    let labels = selector
+        .and_then(|selector| selector.get("matchLabels"))
+        .and_then(Value::as_object);
+    let mut summary = labels
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect::<Vec<_>>();
+    let expressions = items(selector.and_then(|selector| selector.get("matchExpressions")));
+    summary.extend(expressions.map(|expression| {
+        let text = |key| str_at(expression, &[key]).unwrap_or_default();
+        let values = strings(expression.get("values")).join(", ");
+        format!("{} {} ({values})", text("key"), text("operator"))
+    }));
+    if summary.is_empty() {
+        summary.push("everything".to_string());
+    }
+    summary
+}
+
+fn strings(value: Option<&Value>) -> Vec<String> {
+    items(value)
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
 }
 
 /// Whether the Prometheus Operator accepted this configuration resource, across
@@ -192,6 +306,70 @@ mod tests {
             {"conditions": [{"type": "Accepted", "status": "True"}]},
             {"conditions": [{"type": "Accepted", "status": status, "message": "bad expr"}]}
         ]})
+    }
+
+    #[test]
+    fn monitors_summarize_what_they_scrape() {
+        let service = json!({
+            "spec": {
+                "selector": {
+                    "matchLabels": {"app": "memini"},
+                    "matchExpressions": [
+                        {"key": "tier", "operator": "In", "values": ["a", "b"]}
+                    ]
+                },
+                "endpoints": [
+                    {"port": "metrics", "interval": "30s"},
+                    {"targetPort": 9090, "path": "/probe", "interval": "30s"}
+                ]
+            },
+            "status": bound("True")
+        });
+        assert_eq!(
+            service_monitor_cells(&service),
+            (
+                vec![
+                    "app=memini\ntier In (a, b)".to_string(),
+                    "metrics/metrics\n9090/probe".to_string(),
+                    "30s".to_string(),
+                    "Accepted".to_string(),
+                    String::new()
+                ],
+                RowStatus::Ok
+            )
+        );
+
+        let pods = json!({"spec": {
+            "selector": {},
+            "podMetricsEndpoints": [{"port": "metrics"}]
+        }});
+        assert_eq!(pod_monitor_cells(&pods).0[0], "everything");
+        assert_eq!(pod_monitor_cells(&pods).0[1], "metrics/metrics");
+    }
+
+    #[test]
+    fn probes_and_scrape_configs_list_static_and_discovered_targets() {
+        let probe = json!({"spec": {
+            "module": "icmp",
+            "targets": {"staticConfig": {"static": ["a.internal", "b.internal"]}}
+        }});
+        assert_eq!(
+            probe_cells(&probe).0[..2],
+            ["a.internal\nb.internal", "icmp"]
+        );
+
+        let config = json!({
+            "spec": {
+                "metricsPath": "/m",
+                "scrapeInterval": "1m",
+                "staticConfigs": [{"targets": ["nas:9100"]}],
+                "httpSDConfigs": [{"url": "http://sd"}]
+            },
+            "status": bound("False")
+        });
+        let (cells, status) = scrape_config_cells(&config);
+        assert_eq!(cells[..3], ["nas:9100\nhttp discovery (1)", "/m", "1m"]);
+        assert_eq!(status, RowStatus::Error);
     }
 
     #[test]

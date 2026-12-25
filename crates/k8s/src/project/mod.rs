@@ -54,8 +54,8 @@ use self::kopiur::{
 };
 use self::pods::pod_cells;
 use self::prometheus::{
-    alertmanager_cells, prometheus_agent_cells, prometheus_cells, prometheus_rule_cells,
-    thanos_ruler_cells,
+    alertmanager_cells, pod_monitor_cells, probe_cells, prometheus_agent_cells, prometheus_cells,
+    prometheus_rule_cells, scrape_config_cells, service_monitor_cells, thanos_ruler_cells,
 };
 use self::rbac::rolebinding_cells;
 use self::rook::{
@@ -78,6 +78,9 @@ const REPLICATION_HEADERS: &[&str] = &[
     "Last",
     "Message",
 ];
+
+/// Shared by the Prometheus Operator kinds that define scrape endpoints.
+const SCRAPE_HEADERS: &[&str] = &["Targets", "Endpoints", "Interval", "Status", "Message"];
 
 /// One source of truth per kind: the extra column headers *and* the projector that
 /// fills them, defined together in the same match arm so they can't drift apart.
@@ -380,6 +383,19 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
             &["Groups", "Alerts", "Recordings", "Status", "Message"],
             Plain(prometheus_rule_cells)
         ),
+        ("monitoring.coreos.com", "ServiceMonitor") => {
+            custom_view!(SCRAPE_HEADERS, Plain(service_monitor_cells))
+        }
+        ("monitoring.coreos.com", "PodMonitor") => {
+            custom_view!(SCRAPE_HEADERS, Plain(pod_monitor_cells))
+        }
+        ("monitoring.coreos.com", "Probe") => custom_view!(
+            &["Targets", "Module", "Interval", "Status", "Message"],
+            Plain(probe_cells)
+        ),
+        ("monitoring.coreos.com", "ScrapeConfig") => {
+            custom_view!(SCRAPE_HEADERS, Plain(scrape_config_cells))
+        }
         // Gateway API: HTTPRoute plus its Gateway/GatewayClass and sibling route kinds.
         ("gateway.networking.k8s.io", "HTTPRoute")
         | ("gateway.networking.k8s.io", "GRPCRoute")

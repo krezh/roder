@@ -11,6 +11,7 @@ use crate::app::jobs::CronJobJobs;
 use crate::app::log_stream::use_log_stream;
 use crate::app::operator_summary::{operator_summary, OperatorSummaryView};
 use crate::app::resource_actions::AvailableActions;
+use crate::app::resource_link::{owner_refs, ResourceLink, ResourceRef};
 use crate::app::state::{
     DetailTarget, DrainOpen, DrainTarget, ExecOpen, ExecTarget, TalosFeatures,
 };
@@ -20,9 +21,8 @@ use crate::app::util::format::{
     ansi_to_html, camel_label, condition_class, counted, parse_key, parse_log_line,
 };
 use crate::app::util::json::{
-    conditions, container_envs, container_images, data_entries, json_map, json_str, owner_refs,
-    rbac_rules, section_fields, section_fields_except, selector_from, status_scalars,
-    top_level_fields_except,
+    conditions, container_envs, container_images, data_entries, json_map, json_str, rbac_rules,
+    section_fields, section_fields_except, selector_from, status_scalars, top_level_fields_except,
 };
 use crate::app::util::json_fields::{json_fields, json_fields_except};
 use crate::app::util::yaml_hl;
@@ -338,6 +338,8 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
             )
         });
     }
+    let beside =
+        |group: &str, kind: &str, name: &str| ResourceRef::beside(object, group, kind, name);
     let operator = operator_summary(object);
     if let Some(summary) = &operator {
         status.retain(|(key, _)| !summary.covers(key));
@@ -465,7 +467,7 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
                     <div class="detail-stat"><span class="detail-stat-label">"Expires"</span><span class="detail-stat-value" data-tip=certificate.not_after_raw>{certificate.not_after}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Scheduled renewal"</span><span class="detail-stat-value" data-tip=certificate.renewal_time_raw>{certificate.renewal_time}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Revision"</span><span class="detail-stat-value">{certificate.revision}</span></div>
-                    <div class="detail-stat"><span class="detail-stat-label">"Target Secret"</span><span class="detail-stat-value">{certificate.secret}</span></div>
+                    <div class="detail-stat"><span class="detail-stat-label">"Target Secret"</span><span class="detail-stat-value"><ResourceLink reference=beside("", "Secret", &certificate.secret) label=certificate.secret /></span></div>
                 </div>
             </section>
         })}
@@ -475,7 +477,7 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
                 {(!cluster.phase_reason.is_empty()).then(|| view! { <div class="cnpg-detail-reason">{cluster.phase_reason}</div> })}
                 <div class="detail-stats">
                     <div class="detail-stat"><span class="detail-stat-label">"Topology"</span><span class="detail-stat-value">{cluster.topology}</span><span class="detail-stat-note">{cluster.topology_note}</span></div>
-                    <div class="detail-stat"><span class="detail-stat-label">"Primary"</span><span class="detail-stat-value">{cluster.primary}</span><span class="detail-stat-note">{cluster.primary_note}</span></div>
+                    <div class="detail-stat"><span class="detail-stat-label">"Primary"</span><span class="detail-stat-value"><ResourceLink reference=beside("", "Pod", &cluster.primary) label=cluster.primary /></span><span class="detail-stat-note">{cluster.primary_note}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Image"</span><span class="detail-stat-value">{cluster.image}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Storage"</span><span class="detail-stat-value">{cluster.storage}</span><span class="detail-stat-note">{cluster.storage_note}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Replication"</span><span class="detail-stat-value">{cluster.replication}</span><span class="detail-stat-note">{cluster.replication_note}</span></div>
@@ -487,7 +489,7 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
                 <div class="cnpg-detail-heading"><span>"Backup status"</span><strong class=backup.phase_class>{backup.phase}</strong></div>
                 {(!backup.error.is_empty()).then(|| view! { <div class="cnpg-detail-reason">{backup.error}</div> })}
                 <div class="detail-stats">
-                    <div class="detail-stat"><span class="detail-stat-label">"Cluster"</span><span class="detail-stat-value">{backup.cluster}</span></div>
+                    <div class="detail-stat"><span class="detail-stat-label">"Cluster"</span><span class="detail-stat-value"><ResourceLink reference=beside("postgresql.cnpg.io", "Cluster", &backup.cluster) label=backup.cluster /></span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Method"</span><span class="detail-stat-value">{backup.method}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Started"</span><span class="detail-stat-value" data-tip=backup.started_raw>{backup.started}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Completed"</span><span class="detail-stat-value" data-tip=backup.completed_raw>{backup.completed}</span></div>
@@ -499,7 +501,7 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
                 <div class="cnpg-detail-heading"><span>"Backup schedule"</span><strong class=schedule.state_class>{schedule.state}</strong></div>
                 {(!schedule.error.is_empty()).then(|| view! { <div class="cnpg-detail-reason">{schedule.error}</div> })}
                 <div class="detail-stats">
-                    <div class="detail-stat"><span class="detail-stat-label">"Cluster"</span><span class="detail-stat-value">{schedule.cluster}</span></div>
+                    <div class="detail-stat"><span class="detail-stat-label">"Cluster"</span><span class="detail-stat-value"><ResourceLink reference=beside("postgresql.cnpg.io", "Cluster", &schedule.cluster) label=schedule.cluster /></span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Schedule"</span><span class="detail-stat-value">{schedule.schedule}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Method"</span><span class="detail-stat-value">{schedule.method}</span></div>
                     <div class="detail-stat"><span class="detail-stat-label">"Last run"</span><span class="detail-stat-value" data-tip=schedule.last_schedule_raw>{schedule.last_schedule}</span></div>
@@ -522,7 +524,9 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
                     let label = format!("{age}; {value}");
                     view! { <div class="kv"><span class="k">"Created"</span><time class="v" datetime=value.clone() data-tip=value aria-label=label>{age}</time></div> }
                 })}
-                {owners.into_iter().map(|(owner_kind, name)| view! { <div class="kv"><span class="k">"Owner"</span><span class="v">{format!("{owner_kind}/{name}")}</span></div> }).collect_view()}
+                {owners.into_iter().map(|owner| view! { <div class="kv"><span class="k">"Owner"</span><span class="v">
+                    <ResourceLink label=format!("{}/{}", owner.kind, owner.name) reference=owner />
+                </span></div> }).collect_view()}
                 {status.into_iter().map(|(key, value)| view! { <div class="kv"><span class="k">{camel_label(&key)}</span><span class="v">{value}</span></div> }).collect_view()}
             </div>
         </section>

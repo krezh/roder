@@ -1171,6 +1171,19 @@ table.cond {
   font-size: 0.78rem;
   overflow-wrap: anywhere;
 }
+.resource-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible { text-decoration: underline; }
+}
 .summary-history {
   border: 1px solid var(--border);
   border-top: 0;

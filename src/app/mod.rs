@@ -34,6 +34,7 @@ mod operator_summary;
 mod overlays;
 mod overview;
 mod resource_actions;
+mod resource_link;
 mod search_state;
 mod state;
 mod table_logic;

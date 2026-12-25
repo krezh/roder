@@ -8,10 +8,11 @@ use crate::app::controllers::detail::{
     certificate_summary, cnpg_backup_summary, cnpg_cluster_summary, cnpg_scheduled_backup_summary,
 };
 use crate::app::operator_summary::{operator_summary, OperatorSummaryView};
+use crate::app::resource_link::{owner_refs, ResourceLink, ResourceRef};
 use crate::app::util::format::{camel_label, condition_class, counted};
 use crate::app::util::json::{
-    conditions, container_envs, container_images, data_entries, json_map, json_str, owner_refs,
-    rbac_rules, section_fields, section_fields_except, status_scalars, top_level_fields_except,
+    conditions, container_envs, container_images, data_entries, json_map, json_str, rbac_rules,
+    section_fields, section_fields_except, status_scalars, top_level_fields_except,
 };
 use crate::app::util::json_fields::{json_fields, json_fields_except};
 use crate::data;
@@ -67,6 +68,7 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
             )
         });
     }
+    let beside = |group: &str, kind: &str, name: &str| ResourceRef::beside(o, group, kind, name);
     let operator = operator_summary(o);
     if let Some(summary) = &operator {
         stats.retain(|(key, _)| !summary.covers(key));
@@ -229,7 +231,9 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                         </div>
                         <div class="detail-stat">
                             <span class="detail-stat-label">"Target Secret"</span>
-                            <span class="detail-stat-value">{certificate.secret}</span>
+                            <span class="detail-stat-value">
+                                <ResourceLink reference=beside("", "Secret", &certificate.secret) label=certificate.secret />
+                            </span>
                         </div>
                     </div>
                 </section>
@@ -252,7 +256,9 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                         </div>
                         <div class="detail-stat">
                             <span class="detail-stat-label">"Primary"</span>
-                            <span class="detail-stat-value">{cluster.primary}</span>
+                            <span class="detail-stat-value">
+                                <ResourceLink reference=beside("", "Pod", &cluster.primary) label=cluster.primary />
+                            </span>
                             <span class="detail-stat-note">{cluster.primary_note}</span>
                         </div>
                         <div class="detail-stat">
@@ -285,7 +291,9 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                     <div class="detail-stats">
                         <div class="detail-stat">
                             <span class="detail-stat-label">"Cluster"</span>
-                            <span class="detail-stat-value">{backup.cluster}</span>
+                            <span class="detail-stat-value">
+                                <ResourceLink reference=beside("postgresql.cnpg.io", "Cluster", &backup.cluster) label=backup.cluster />
+                            </span>
                         </div>
                         <div class="detail-stat">
                             <span class="detail-stat-label">"Method"</span>
@@ -315,7 +323,9 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                     <div class="detail-stats">
                         <div class="detail-stat">
                             <span class="detail-stat-label">"Cluster"</span>
-                            <span class="detail-stat-value">{schedule.cluster}</span>
+                            <span class="detail-stat-value">
+                                <ResourceLink reference=beside("postgresql.cnpg.io", "Cluster", &schedule.cluster) label=schedule.cluster />
+                            </span>
                         </div>
                         <div class="detail-stat">
                             <span class="detail-stat-label">"Schedule"</span>
@@ -353,8 +363,10 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                         let label = format!("{age}; {ts}");
                         view! { <div class="kv"><span class="k">"Created"</span><time class="v" datetime=ts.clone() data-tip=ts aria-label=label>{age}</time></div> }
                     })}
-                    {owners.into_iter().map(|(owner_kind, name)| view! {
-                        <div class="kv"><span class="k">"Owner"</span><span class="v">{format!("{owner_kind}/{name}")}</span></div>
+                    {owners.into_iter().map(|owner| view! {
+                        <div class="kv"><span class="k">"Owner"</span><span class="v">
+                            <ResourceLink label=format!("{}/{}", owner.kind, owner.name) reference=owner />
+                        </span></div>
                     }).collect_view()}
                     {stats.into_iter().map(|(key, value)| view! {
                         <div class="kv"><span class="k">{camel_label(&key)}</span><span class="v">{value}</span></div>

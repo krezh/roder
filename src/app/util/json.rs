@@ -160,23 +160,6 @@ pub(crate) fn section_scalars(v: &Value, section: &str) -> Vec<(String, String)>
         .unwrap_or_default()
 }
 
-/// `(Kind, name)` owner references attached to the resource.
-pub(crate) fn owner_refs(v: &Value) -> Vec<(String, String)> {
-    v.get("metadata")
-        .and_then(|m| m.get("ownerReferences"))
-        .and_then(|a| a.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|r| {
-                    let k = r.get("kind").and_then(|v| v.as_str())?;
-                    let n = r.get("name").and_then(|v| v.as_str())?;
-                    Some((k.to_string(), n.to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 pub(crate) fn json_str(v: &Value, path: &[&str]) -> Option<String> {
     let mut cur = v;
     for k in path {

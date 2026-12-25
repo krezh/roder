@@ -5,8 +5,11 @@ use leptos::prelude::*;
 use serde_json::Value;
 
 use crate::app::controllers::detail::format_bytes;
+use crate::app::resource_link::{ResourceLink, ResourceRef};
 use crate::app::util::json::json_str;
 use crate::data;
+
+const KOPIUR: &str = "kopiur.home-operations.com";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Stat {
@@ -15,6 +18,8 @@ struct Stat {
     note: String,
     /// The raw timestamp when `value` should show as an age.
     timestamp: Option<String>,
+    /// The resource that `value` names.
+    reference: Option<ResourceRef>,
 }
 
 impl Stat {
@@ -38,11 +43,19 @@ impl Stat {
         self.note = note.into();
         self
     }
+
+    /// Link the value to the resource it names, in `object`'s namespace.
+    fn link(mut self, object: &Value, group: &str, kind: &str) -> Self {
+        self.reference = Some(ResourceRef::beside(object, group, kind, &self.value));
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 struct HistoryEntry {
     title: String,
+    /// The resource that `title` names.
+    reference: Option<ResourceRef>,
     state: String,
     state_class: &'static str,
     note: String,
@@ -112,7 +125,7 @@ pub(crate) fn OperatorSummaryView(summary: OperatorSummary) -> impl IntoView {
                     view! {
                         <div class="detail-stat">
                             <span class="detail-stat-label">{stat.label}</span>
-                            <span class="detail-stat-value" data-tip=stat.timestamp>{value}</span>
+                            <span class="detail-stat-value" data-tip=stat.timestamp>{linked(value, stat.reference)}</span>
                             {(!stat.note.is_empty()).then(|| view! {
                                 <span class="detail-stat-note">{stat.note}</span>
                             })}
@@ -126,7 +139,7 @@ pub(crate) fn OperatorSummaryView(summary: OperatorSummary) -> impl IntoView {
                         let age = data::humanize_age(&entry.timestamp);
                         view! {
                             <div class="summary-history-row">
-                                <span class="summary-history-title">{entry.title}</span>
+                                <span class="summary-history-title">{linked(entry.title, entry.reference)}</span>
                                 <strong class=entry.state_class>{entry.state}</strong>
                                 <time data-tip=entry.timestamp>{age}</time>
                                 {(!entry.note.is_empty()).then(|| view! { <p>{entry.note}</p> })}
@@ -136,6 +149,13 @@ pub(crate) fn OperatorSummaryView(summary: OperatorSummary) -> impl IntoView {
                 </div>
             })}
         </section>
+    }
+}
+
+fn linked(label: String, reference: Option<ResourceRef>) -> AnyView {
+    match reference {
+        Some(reference) => view! { <ResourceLink reference label /> }.into_any(),
+        None => label.into_any(),
     }
 }
 
@@ -448,10 +468,16 @@ fn condition(object: &Value, type_: &str) -> Option<(String, String, String)> {
         })
 }
 
-fn kopiur_repository(reference: Option<&Value>) -> Option<Stat> {
-    let reference = reference?;
+fn kopiur_repository(object: &Value, reference: &Value) -> Option<Stat> {
     let name = json_str(reference, &["name"])?;
-    Some(Stat::new("Repository", name).note(text(reference, &["kind"])))
+    let kind = text(reference, &["kind"]);
+    let mut stat = Stat::new("Repository", name).link(object, KOPIUR, &kind);
+    if let (Some(link), Some(namespace)) =
+        (&mut stat.reference, json_str(reference, &["namespace"]))
+    {
+        link.namespace = Some(namespace);
+    }
+    Some(stat.note(kind))
 }
 
 fn kopiur_policy(object: &Value) -> OperatorSummary {
@@ -487,7 +513,7 @@ fn kopiur_policy(object: &Value) -> OperatorSummary {
         .into_iter()
         .flatten()
         .chain(object.pointer("/spec/repository"));
-    stats.extend(repositories.filter_map(|reference| kopiur_repository(Some(reference))));
+    stats.extend(repositories.filter_map(|reference| kopiur_repository(object, reference)));
     stats.push(Stat::at(
         "Last snapshot",
         json_str(object, &["status", "lastSuccessfulSnapshot"]),
@@ -552,11 +578,17 @@ fn kopiur_snapshot(object: &Value) -> OperatorSummary {
     let phase = text(object, &["status", "phase"]);
     let mut stats = Vec::new();
     if let Some(policy) = json_str(object, &["spec", "policyRef", "name"]) {
-        stats.push(Stat::new("Policy", policy).note(text(object, &["status", "origin"])));
+        stats.push(
+            Stat::new("Policy", policy)
+                .link(object, KOPIUR, "SnapshotPolicy")
+                .note(text(object, &["status", "origin"])),
+        );
     }
-    stats.extend(kopiur_repository(
-        object.pointer("/status/resolved/repository"),
-    ));
+    stats.extend(
+        object
+            .pointer("/status/resolved/repository")
+            .and_then(|reference| kopiur_repository(object, reference)),
+    );
     if let Some(size) = number(object, "/status/stats/sizeBytes") {
         let new = number(object, "/status/stats/bytesNew");
         stats.push(
@@ -605,7 +637,9 @@ fn kopiur_restore(object: &Value) -> OperatorSummary {
     let phase = text(object, &["status", "phase"]);
     let mut stats = Vec::new();
     match json_str(object, &["spec", "source", "fromPolicy", "name"]) {
-        Some(policy) => stats.push(Stat::new("From policy", policy)),
+        Some(policy) => {
+            stats.push(Stat::new("From policy", policy).link(object, KOPIUR, "SnapshotPolicy"))
+        }
         None => stats.push(Stat::new("Source", text(object, &["status", "sourceKind"]))),
     }
     let snapshot = match text(object, &["status", "resolved", "resolution"]).as_str() {
@@ -645,6 +679,12 @@ fn kopiur_restore(object: &Value) -> OperatorSummary {
             let empty = text(outcome, &["resolved", "resolution"]) == "NoSnapshot";
             HistoryEntry {
                 title: claim.clone(),
+                reference: Some(ResourceRef::beside(
+                    object,
+                    "",
+                    "PersistentVolumeClaim",
+                    claim,
+                )),
                 state_class: if empty {
                     "warning"
                 } else {
@@ -726,7 +766,7 @@ fn tuppr_upgrade(object: &Value, title: &'static str, target: &str) -> OperatorS
         .map(|field| text(object, &["status", field]))
         .find(|node| !node.is_empty());
     if let Some(node) = node {
-        stats.push(Stat::new("Working on", node));
+        stats.push(Stat::new("Working on", node).link(object, "", "Node"));
     }
     let time = |field: &str| json_str(object, &["status", field]).filter(|time| !time.is_empty());
     if let Some(completed) = time("completedAt") {
@@ -752,6 +792,7 @@ fn tuppr_upgrade(object: &Value, title: &'static str, target: &str) -> OperatorS
                     Some(from) => format!("{from} → {to}"),
                     None => to,
                 },
+                reference: None,
                 state_class: phase_class(&state),
                 state,
                 note: failed

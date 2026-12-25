@@ -269,6 +269,7 @@ lib-default-features = false
 lib-profile-release = "wasm-release"
 js-minify = true
 hash-files = true
+always-erase-components = true
 
 [profile.release]
 codegen-units = 16

@@ -41,8 +41,8 @@ use self::core::{
 use self::eso::{cluster_external_secret_cells, eso_generic_cells, external_secret_cells};
 use self::flux::ready_message_cells;
 use self::gateway::{
-    backend_tls_policy_cells, gateway_cells, gatewayclass_cells, httproute_cells,
-    parent_route_cells, reference_grant_cells,
+    backend_tls_policy_cells, envoy_policy_cells, gateway_cells, gatewayclass_cells,
+    httproute_cells, parent_route_cells, reference_grant_cells,
 };
 pub(crate) use self::kopiur::{recorded_verification_failed, verification_enabled};
 use self::kopiur::{
@@ -363,6 +363,17 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("gateway.networking.k8s.io", "BackendTLSPolicy") => custom_view!(
             &["Targets", "Hostname", "Status"],
             Plain(backend_tls_policy_cells)
+        ),
+        (
+            "gateway.envoyproxy.io",
+            "BackendTrafficPolicy"
+            | "ClientTrafficPolicy"
+            | "SecurityPolicy"
+            | "EnvoyExtensionPolicy"
+            | "EnvoyPatchPolicy",
+        ) => custom_view!(
+            &["Targets", "Configures", "Status", "Message"],
+            Plain(envoy_policy_cells)
         ),
         // Core / storage / networking.
         ("", "PersistentVolume") => view!(

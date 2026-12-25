@@ -140,6 +140,53 @@ pub(crate) fn backend_tls_policy_cells(data: &Value) -> (Vec<String>, RowStatus)
     (vec![policy_targets(data), hostname, message], status)
 }
 
+/// Envoy Gateway's traffic, client, security, extension and patch policies.
+/// `Configures` lists the settings present in the spec, never their values.
+pub(crate) fn envoy_policy_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let configures = data
+        .get("spec")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(key, value)| {
+            !matches!(
+                key.as_str(),
+                "targetRef" | "targetRefs" | "targetSelectors" | "mergeType" | "priority" | "type"
+            ) && value.as_array().is_none_or(|items| !items.is_empty())
+        })
+        .map(|(key, _)| key.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (message, status) = policy_status(data);
+    let (state, message) = match status {
+        RowStatus::Ok => match ancestor_note(data) {
+            Some((state, message)) => (state.to_string(), message),
+            None => (message, String::new()),
+        },
+        RowStatus::Error => ("Rejected".to_string(), message),
+        RowStatus::Pending => ("Pending".to_string(), message),
+        _ => (String::new(), message),
+    };
+    (
+        vec![policy_targets(data), configures, state, message],
+        status,
+    )
+}
+
+/// An accepted policy can still be overridden by, or merged with, another one.
+fn ancestor_note(data: &Value) -> Option<(&'static str, String)> {
+    let generation = int_at(data, &["metadata", "generation"]);
+    let ancestors = data.pointer("/status/ancestors")?.as_array()?;
+    ["Overridden", "Merged"].into_iter().find_map(|type_| {
+        ancestors.iter().find_map(|ancestor| {
+            let conditions = ancestor.get("conditions")?.as_array()?;
+            let condition = condition_from(conditions, generation, type_)?;
+            (field(condition, "status") == "True")
+                .then(|| (type_, field(condition, "message").to_string()))
+        })
+    })
+}
+
 /// What a policy attaches to: its target references, or its selectors by kind.
 fn policy_targets(data: &Value) -> String {
     let named = |reference: &Value| {
@@ -211,6 +258,41 @@ fn field<'a>(value: &'a Value, key: &str) -> &'a str {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn envoy_policies_show_settings_without_values() {
+        let policy = |conditions: Value| {
+            json!({
+                "spec": {
+                    "targetSelectors": [{"kind": "Gateway"}],
+                    "mergeType": "StrategicMerge",
+                    "compressor": [],
+                    "oidc": {"clientID": "secret-ish"},
+                    "retry": {"numRetries": 2}
+                },
+                "status": {"ancestors": [{"conditions": conditions}]}
+            })
+        };
+        let accepted = json!({"type": "Accepted", "status": "True"});
+
+        let (cells, status) = envoy_policy_cells(&policy(json!([accepted])));
+        assert_eq!(cells, ["Gateway (selector)", "oidc\nretry", "Accepted", ""]);
+        assert_eq!(status, RowStatus::Ok);
+
+        let merged = json!({
+            "type": "Merged", "status": "True", "message": "Merged with policy a/b"
+        });
+        let (cells, status) = envoy_policy_cells(&policy(json!([accepted, merged])));
+        assert_eq!(cells[2..], ["Merged", "Merged with policy a/b"]);
+        assert_eq!(status, RowStatus::Ok);
+
+        let rejected = json!({
+            "type": "Accepted", "status": "False", "message": "Target not found"
+        });
+        let (cells, status) = envoy_policy_cells(&policy(json!([rejected])));
+        assert_eq!(cells[2..], ["Rejected", "Target not found"]);
+        assert_eq!(status, RowStatus::Error);
+    }
 
     #[test]
     fn reference_grants_list_both_sides() {

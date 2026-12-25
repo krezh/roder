@@ -9,6 +9,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   check:
     name: cargo check
@@ -21,10 +26,8 @@ jobs:
             uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             with:
               persist-credentials: false
-          - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-            with:
-              toolchain: stable
-              components: clippy, rustfmt
+          - name: Install Rust toolchain
+            run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: cargo check
         run: cargo check --workspace --features ssr
@@ -39,10 +42,8 @@ jobs:
           - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             with:
               persist-credentials: false
-          - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-            with:
-              toolchain: stable
-              components: clippy, rustfmt
+          - name: Install Rust toolchain
+            run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: cargo test
         run: cargo test --workspace --features ssr
@@ -57,10 +58,8 @@ jobs:
           - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             with:
               persist-credentials: false
-          - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-            with:
-              toolchain: stable
-              components: clippy, rustfmt
+          - name: Install Rust toolchain
+            run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: cargo clippy (ssr)
         run: cargo clippy --workspace --features ssr -- -D warnings
@@ -76,11 +75,8 @@ jobs:
             with:
               persist-credentials: false
           # The hydrate side compiles to wasm32; needs that target installed.
-          - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-            with:
-              toolchain: stable
-              components: clippy, rustfmt
-              targets: wasm32-unknown-unknown
+          - name: Install Rust toolchain
+            run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown --no-self-update --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: cargo clippy (hydrate)
         run: cargo clippy -p roder --no-default-features --features hydrate -- -D warnings
@@ -279,9 +275,8 @@ jobs:
         id: setup-chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
 
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # Regression test: drives a real headless Chromium at the app and fails
@@ -318,8 +313,7 @@ jobs:
     permissions: {}
     steps:
       - name: Check job results
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
         run: |
-          if ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}; then
-            echo "::error::one or more jobs did not succeed"
-            exit 1
-          fi
+          echo "::error::one or more jobs did not succeed"
+          exit 1

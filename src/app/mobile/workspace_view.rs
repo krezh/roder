@@ -242,6 +242,7 @@ fn MobilePane(kind: ResourceKind, rows: RowMap, columns: RwSignal<Vec<String>>) 
     let bulk_kopiur = kk.supports(ResourceAction::KopiurSnapshotNow);
     let bulk_cnpg_backup = kk.supports(ResourceAction::CnpgBackup);
     let bulk_cnpg_suspend = kk.supports(ResourceAction::CnpgSuspend);
+    let bulk_csr = kk.supports(ResourceAction::CsrDecide);
     let key_sv = StoredValue::new(kind.key.clone());
     let bulk_permissions = selection_permissions_resource(move || {
         let key = key_sv.get_value();
@@ -255,6 +256,16 @@ fn MobilePane(kind: ResourceKind, rows: RowMap, columns: RwSignal<Vec<String>>) 
                 selected.iter().all(|uid| {
                     rows.get(uid)
                         .is_some_and(|row| matches!(row.status, RowStatus::Ok | RowStatus::Error))
+                })
+            })
+    });
+    let can_decide_csrs = Signal::derive(move || {
+        let selected = selected.get();
+        !selected.is_empty()
+            && rows.with(|rows| {
+                selected.iter().all(|uid| {
+                    rows.get(uid)
+                        .is_some_and(|row| row.status == RowStatus::Pending)
                 })
             })
     });
@@ -350,6 +361,8 @@ fn MobilePane(kind: ResourceKind, rows: RowMap, columns: RwSignal<Vec<String>>) 
             bulk_kopiur=bulk_kopiur
             bulk_cnpg_backup=bulk_cnpg_backup
             bulk_cnpg_suspend=bulk_cnpg_suspend
+            bulk_csr=bulk_csr
+            can_decide_csrs=can_decide_csrs
             suspend_state=suspend_state />
     }
 }

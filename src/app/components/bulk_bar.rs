@@ -10,7 +10,7 @@
 use leptos::prelude::*;
 use roder_core::{ResourceAction, ResourceKind, RowStatus};
 
-use crate::app::controllers::detail::selection_permissions_resource;
+use crate::app::controllers::detail::{csr_selection_prompt, selection_permissions_resource};
 use crate::app::events::{make_bulk_open_logs, make_do_bulk, make_do_delete, RowMap, UidSet};
 use crate::app::state::LogPods;
 use crate::app::table_logic;
@@ -47,6 +47,8 @@ pub(crate) fn BulkBar(
     let show_cnpg_backup = kk.supports(ResourceAction::CnpgBackup);
     let show_cnpg_suspend = kk.supports(ResourceAction::CnpgSuspend);
 
+    let show_csr = kk.supports(ResourceAction::CsrDecide);
+
     let is_pod_kind = kind.group.is_empty() && kind.kind == "Pod";
     let key_sv = StoredValue::new(kind.key.clone());
 
@@ -80,6 +82,16 @@ pub(crate) fn BulkBar(
                 selected.iter().all(|uid| {
                     rows.get(uid)
                         .is_some_and(|row| matches!(row.status, RowStatus::Ok | RowStatus::Error))
+                })
+            })
+    };
+    let can_decide_selected_csrs = move || {
+        let selected = selected.get();
+        !selected.is_empty()
+            && rows.with(|rows| {
+                selected.iter().all(|uid| {
+                    rows.get(uid)
+                        .is_some_and(|row| row.status == RowStatus::Pending)
                 })
             })
     };
@@ -187,6 +199,19 @@ pub(crate) fn BulkBar(
                     {move || show_resume().then(|| view! {
                         <button class="act" disabled=move || !allowed(ResourceAction::CnpgSuspend) on:click=move |_| do_bulk("cnpg-resume")>{move || label(ResourceAction::CnpgSuspend, "Resume")}</button>
                     })}
+                })}
+                {show_csr.then(|| {
+                    let decide = move |action: &'static str, label: &'static str, approve: bool| {
+                        let count = selected.get_untracked().len();
+                        ask_confirm(confirm, csr_selection_prompt(count, approve), label, move || do_bulk(action));
+                    };
+                    let blocked = move || !can_decide_selected_csrs() || !allowed(ResourceAction::CsrDecide);
+                    view! {
+                        <button class="act" disabled=blocked data-tip="Only pending requests can be approved or denied"
+                            on:click=move |_| decide("csr-approve", "Approve", true)>{move || label(ResourceAction::CsrDecide, "Approve")}</button>
+                        <button class="act danger" disabled=blocked data-tip="Only pending requests can be approved or denied"
+                            on:click=move |_| decide("csr-deny", "Deny", false)>{move || label(ResourceAction::CsrDecide, "Deny")}</button>
+                    }
                 })}
                 <button class="act danger" disabled=move || !allowed(ResourceAction::Delete) on:click=move |_| {
                     let n = selected.get_untracked().len();

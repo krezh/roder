@@ -273,6 +273,8 @@ pub async fn action(
             "cnpg-backup" => b.cnpg_backup(key, ns, name).await,
             "cnpg-suspend" => b.cnpg_suspend(key, ns, name, true).await,
             "cnpg-resume" => b.cnpg_suspend(key, ns, name, false).await,
+            "csr-approve" => b.csr_decide(key, name, true).await,
+            "csr-deny" => b.csr_decide(key, name, false).await,
             other => {
                 return (StatusCode::BAD_REQUEST, format!("unknown action: {other}"))
                     .into_response()
@@ -394,6 +396,16 @@ mod tests {
         assert!(validate_resource_action("cronjob-suspend", &cronjob).is_ok());
         assert!(validate_resource_action("cronjob-resume", &cronjob).is_ok());
         assert!(validate_resource_action("cronjob-suspend", &deployment).is_err());
+
+        let csr = kind(
+            "certificates.k8s.io/v1/CertificateSigningRequest",
+            "certificates.k8s.io",
+            "v1",
+            "CertificateSigningRequest",
+        );
+        assert!(validate_resource_action("csr-approve", &csr).is_ok());
+        assert!(validate_resource_action("csr-deny", &csr).is_ok());
+        assert!(validate_resource_action("csr-approve", &deployment).is_err());
     }
 
     #[test]

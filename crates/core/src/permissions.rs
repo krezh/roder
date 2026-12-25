@@ -82,6 +82,9 @@ impl ResourceCapabilities {
         if group == "postgresql.cnpg.io" && kind == "ScheduledBackup" {
             bits |= bit(ResourceAction::CnpgSuspend);
         }
+        if group == "certificates.k8s.io" && kind == "CertificateSigningRequest" {
+            bits |= bit(ResourceAction::CsrDecide);
+        }
 
         Self(bits)
     }

@@ -169,6 +169,8 @@ impl ResourceDetailController {
                             | "cronjob-resume"
                             | "cnpg-suspend"
                             | "cnpg-resume"
+                            | "csr-approve"
+                            | "csr-deny"
                     ) {
                         self.object.refetch();
                     }
@@ -176,6 +178,26 @@ impl ResourceDetailController {
                 Err(error) => self.status.set(Some(Err(error))),
             }
         });
+    }
+}
+
+/// The question asked before deciding one CertificateSigningRequest, naming who
+/// asked for the certificate and which signer would issue it.
+pub(crate) fn csr_decision_prompt(object: &serde_json::Value, approve: bool) -> String {
+    let requestor =
+        json_str(object, &["spec", "username"]).unwrap_or_else(|| "an unknown user".into());
+    let signer =
+        json_str(object, &["spec", "signerName"]).unwrap_or_else(|| "an unknown signer".into());
+    let verb = if approve { "Approve" } else { "Deny" };
+    format!("{verb} the certificate requested by {requestor} from {signer}? This can't be undone.")
+}
+
+/// The same question for a table selection, where only the count is known.
+pub(crate) fn csr_selection_prompt(count: usize, approve: bool) -> String {
+    let verb = if approve { "Approve" } else { "Deny" };
+    match count {
+        1 => format!("{verb} this certificate request? This can't be undone."),
+        _ => format!("{verb} {count} certificate requests? This can't be undone."),
     }
 }
 

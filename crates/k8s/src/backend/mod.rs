@@ -30,6 +30,7 @@ mod exec;
 mod files;
 pub use files::normalize_file_path;
 mod cnpg;
+mod csr;
 mod flux;
 mod helm_release;
 mod kopiur;

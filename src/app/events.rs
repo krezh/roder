@@ -45,6 +45,8 @@ fn action_label(action: &str) -> &str {
         "cnpg-backup" => "Backup requested for",
         "cnpg-suspend" => "Suspended",
         "cnpg-resume" => "Resumed",
+        "csr-approve" => "Approved",
+        "csr-deny" => "Denied",
         "talos-etcd-defrag" => "Defragmented etcd on",
         other => other,
     }

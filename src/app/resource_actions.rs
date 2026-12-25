@@ -65,6 +65,8 @@ pub(crate) enum ResourceMenuAction {
     CnpgBackup,
     CnpgSuspend,
     CnpgResume,
+    CsrApprove,
+    CsrDeny,
     Cordon,
     Uncordon,
     Drain,
@@ -76,7 +78,7 @@ pub(crate) enum ResourceMenuAction {
 }
 
 impl ResourceMenuAction {
-    const ALL: [Self; 36] = [
+    const ALL: [Self; 38] = [
         Self::OpenDetails,
         Self::Relationships,
         Self::Logs,
@@ -105,6 +107,8 @@ impl ResourceMenuAction {
         Self::CnpgBackup,
         Self::CnpgSuspend,
         Self::CnpgResume,
+        Self::CsrApprove,
+        Self::CsrDeny,
         Self::Cordon,
         Self::Uncordon,
         Self::Drain,
@@ -168,6 +172,14 @@ impl ResourceActionModel {
                     rows.get(uid)
                         .is_some_and(|row| matches!(row.status, RowStatus::Ok | RowStatus::Error))
                 })
+            });
+        let csrs_undecided = available.supports(ResourceAction::CsrDecide)
+            && rows.is_some_and(|rows| {
+                !target_uids.is_empty()
+                    && target_uids.iter().all(|uid| {
+                        rows.get(uid)
+                            .is_some_and(|row| row.status == RowStatus::Pending)
+                    })
             });
         let control_plane = rows.is_some_and(|rows| {
             target_uids
@@ -272,6 +284,9 @@ impl ResourceActionModel {
                 available.supports(ResourceAction::CnpgSuspend)
                     && suspended != Some(false)
                     && permitted(ResourceAction::CnpgSuspend)
+            }
+            ResourceMenuAction::CsrApprove | ResourceMenuAction::CsrDeny => {
+                csrs_undecided && permitted(ResourceAction::CsrDecide)
             }
             ResourceMenuAction::Cordon => {
                 is_node && cordoned != Some(true) && permitted(ResourceAction::Cordon)
@@ -451,6 +466,50 @@ mod tests {
         );
 
         assert!(!model.supports(ResourceMenuAction::NodeShell));
+    }
+
+    #[test]
+    fn csr_decisions_need_every_selected_request_to_be_undecided() {
+        let targets = [
+            target("certificates.k8s.io/v1/CertificateSigningRequest"),
+            target("certificates.k8s.io/v1/CertificateSigningRequest"),
+        ];
+        let uids = ["a".to_string(), "b".to_string()];
+        let model = |statuses: [RowStatus; 2], allowed: bool| {
+            let rows = uids
+                .iter()
+                .zip(statuses)
+                .map(|(uid, status)| {
+                    let row = ResourceRow {
+                        uid: uid.clone(),
+                        namespace: None,
+                        name: uid.clone(),
+                        created: None,
+                        cells: vec![],
+                        trends: vec![],
+                        status,
+                        suspended: false,
+                        labels: Default::default(),
+                    };
+                    (uid.clone(), row)
+                })
+                .collect::<HashMap<_, _>>();
+            ResourceActionModel::for_selection(
+                ActionSurface::Desktop,
+                &targets,
+                &uids,
+                Some(&rows),
+                None,
+                false,
+                |_| allowed,
+            )
+        };
+        let actions = [ResourceMenuAction::CsrApprove, ResourceMenuAction::CsrDeny];
+        for action in actions {
+            assert!(model([RowStatus::Pending, RowStatus::Pending], true).supports(action));
+            assert!(!model([RowStatus::Pending, RowStatus::Ok], true).supports(action));
+            assert!(!model([RowStatus::Pending, RowStatus::Pending], false).supports(action));
+        }
     }
 
     #[test]

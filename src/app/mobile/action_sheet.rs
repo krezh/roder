@@ -5,7 +5,7 @@
 use leptos::prelude::*;
 use roder_core::ResourceKind;
 
-use crate::app::controllers::detail::fetch_selection_permissions;
+use crate::app::controllers::detail::{csr_selection_prompt, fetch_selection_permissions};
 use crate::app::events::{fire_action, fire_action_with};
 use crate::app::resource_actions::{ActionSurface, ResourceActionModel, ResourceMenuAction};
 use crate::app::state::{
@@ -189,6 +189,21 @@ pub(crate) fn MobileActionSheet() -> impl IntoView {
                     do_close();
                 }
             };
+            macro_rules! csr_act {
+                ($action:literal, $label:literal, $approve:literal) => {{
+                    let ts = targets.clone();
+                    move |_| {
+                        let ts = ts.clone();
+                        ask_confirm(confirm, csr_selection_prompt(ts.len(), $approve), $label, move || {
+                            fire_action(toast, $action, &ts);
+                            if let Some(sel) = table_selected.get_value() { sel.set(Default::default()); }
+                        });
+                        do_close();
+                    }
+                }};
+            }
+            let approve_csr = csr_act!("csr-approve", "Approve", true);
+            let deny_csr = csr_act!("csr-deny", "Deny", false);
             let delete = {
                 let ts = targets.clone();
                 move |_| {
@@ -301,6 +316,8 @@ pub(crate) fn MobileActionSheet() -> impl IntoView {
                     })}
                     {actions.supports(ResourceMenuAction::ExternalSecretsRefresh).then(|| view! { <button class="sheet-item" on:click=refresh>"Refresh"</button> })}
                     {actions.supports(ResourceMenuAction::CertificateRenew).then(|| view! { <button class="sheet-item" on:click=renew_certificate>"Force renew"</button> })}
+                    {actions.supports(ResourceMenuAction::CsrApprove).then(|| view! { <button class="sheet-item" on:click=approve_csr>"Approve request"</button> })}
+                    {actions.supports(ResourceMenuAction::CsrDeny).then(|| view! { <button class="sheet-item danger" on:click=deny_csr>"Deny request"</button> })}
                     {actions.supports(ResourceMenuAction::Delete).then(|| view! { <button class="sheet-item danger" on:click=delete>"Delete"</button> })}
                 </div>
             }

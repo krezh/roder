@@ -1,7 +1,7 @@
 //! Core / storage / networking / autoscaling / policy row projectors, plus the
 //! generic status-only fallback.
 
-use roder_core::RowStatus;
+use roder_core::{csr_state, CsrState, RowStatus};
 use serde_json::Value;
 
 use crate::metrics::{parse_quantity, PvcUsage};
@@ -392,6 +392,18 @@ pub(crate) fn pdb_cells(data: &Value) -> (Vec<String>, RowStatus) {
         }
     };
     (vec![min, max, allowed.unwrap_or_default().to_string()], st)
+}
+
+/// Only undecided requests are `Pending`: the action menus rely on that to offer
+/// approve and deny.
+pub(crate) fn csr_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let state = csr_state(data);
+    let st = match state {
+        CsrState::Pending => RowStatus::Pending,
+        CsrState::Approved | CsrState::Issued => RowStatus::Ok,
+        CsrState::Denied | CsrState::Failed => RowStatus::Error,
+    };
+    (vec![state.label().to_string()], st)
 }
 
 /// Percentage of a quota at which its row turns to a warning.

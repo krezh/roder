@@ -200,6 +200,14 @@ impl Backend {
             ResourceAction::CertificateRenew => {
                 target("get").await && target_subresource("update", "status").await
             }
+            ResourceAction::CsrDecide => {
+                target("get").await
+                    && target_subresource("update", "approval").await
+                    && match name {
+                        Some(name) => self.can_approve_signer(key, name).await,
+                        None => true,
+                    }
+            }
             ResourceAction::CronJobTrigger | ResourceAction::JobRerun => {
                 let jobs = ResourceKind::make_key("batch", "v1", "Job");
                 target("get").await && self.can("create", &jobs, ns).await

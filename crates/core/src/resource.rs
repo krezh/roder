@@ -59,10 +59,11 @@ pub enum ResourceAction {
     KopiurSnapshotNow,
     CnpgBackup,
     CnpgSuspend,
+    CsrDecide,
 }
 
 impl ResourceAction {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Delete,
         Self::Evict,
         Self::Scale,
@@ -86,6 +87,7 @@ impl ResourceAction {
         Self::KopiurSnapshotNow,
         Self::CnpgBackup,
         Self::CnpgSuspend,
+        Self::CsrDecide,
     ];
 
     pub const fn api_name(self) -> &'static str {
@@ -113,6 +115,7 @@ impl ResourceAction {
             Self::KopiurSnapshotNow => "kopiur-snapshot-now",
             Self::CnpgBackup => "cnpg-backup",
             Self::CnpgSuspend => "cnpg-suspend",
+            Self::CsrDecide => "csr-approve",
         }
     }
 
@@ -137,6 +140,7 @@ impl ResourceAction {
             "kopiur-snapshot-now" => Self::KopiurSnapshotNow,
             "cnpg-backup" => Self::CnpgBackup,
             "cnpg-suspend" | "cnpg-resume" => Self::CnpgSuspend,
+            "csr-approve" | "csr-deny" => Self::CsrDecide,
             _ => return None,
         })
     }
@@ -176,6 +180,47 @@ pub fn job_lifecycle(data: &serde_json::Value) -> JobLifecycle {
         JobLifecycle::Completing
     } else {
         JobLifecycle::Running
+    }
+}
+
+/// Where a CertificateSigningRequest stands. Only `Pending` ones can still be
+/// approved or denied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CsrState {
+    Pending,
+    Approved,
+    Issued,
+    Denied,
+    Failed,
+}
+
+impl CsrState {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "Pending",
+            Self::Approved => "Approved",
+            Self::Issued => "Issued",
+            Self::Denied => "Denied",
+            Self::Failed => "Failed",
+        }
+    }
+}
+
+pub fn csr_state(data: &serde_json::Value) -> CsrState {
+    let issued = data
+        .pointer("/status/certificate")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|certificate| !certificate.is_empty());
+    if condition_is(data, "Failed", "True") {
+        CsrState::Failed
+    } else if condition_is(data, "Denied", "True") {
+        CsrState::Denied
+    } else if !condition_is(data, "Approved", "True") {
+        CsrState::Pending
+    } else if issued {
+        CsrState::Issued
+    } else {
+        CsrState::Approved
     }
 }
 

@@ -1,12 +1,11 @@
 use leptos::prelude::*;
-use roder_core::ObjectDetail;
-use roder_core::ResourceAction;
+use roder_core::{CsrState, ObjectDetail, ResourceAction};
 
 use crate::app::cnpg::CnpgBackupsTab;
 use crate::app::controllers::detail::{
     certificate_summary, cnpg_backup_summary, cnpg_cluster_summary, cnpg_scheduled_backup_summary,
-    format_bytes, short_fingerprint, talos_action, talos_config_diff, talos_node, use_metrics,
-    DetailTab, ResourceDetailController,
+    csr_decision_prompt, format_bytes, short_fingerprint, talos_action, talos_config_diff,
+    talos_node, use_metrics, DetailTab, ResourceDetailController,
 };
 use crate::app::jobs::CronJobJobs;
 use crate::app::log_stream::use_log_stream;
@@ -88,6 +87,7 @@ pub(crate) fn MobileRowDetail(
     let is_snapshot_policy = available.supports(ResourceAction::KopiurSnapshotNow);
     let can_create_cnpg_backup = available.supports(ResourceAction::CnpgBackup);
     let is_cnpg_schedule = available.supports(ResourceAction::CnpgSuspend);
+    let is_csr = available.supports(ResourceAction::CsrDecide);
     let is_cnpg_cluster = group == "postgresql.cnpg.io" && kind == "Cluster";
     let has_pods = is_workload || is_job;
     let features = expect_context::<TalosFeatures>().0;
@@ -116,6 +116,29 @@ pub(crate) fn MobileRowDetail(
             .get()
             .flatten()
             .is_some_and(|detail| roder_core::job_lifecycle(&detail.object).is_terminal())
+    };
+    let csr_undecided = move || {
+        controller
+            .object
+            .get()
+            .flatten()
+            .is_some_and(|detail| roder_core::csr_state(&detail.object) == CsrState::Pending)
+    };
+    let decide_csr = move |approve: bool| {
+        let Some(detail) = controller.object.get_untracked().flatten() else {
+            return;
+        };
+        let (label, action) = if approve {
+            ("Approve", "csr-approve")
+        } else {
+            ("Deny", "csr-deny")
+        };
+        ask_confirm(
+            confirm,
+            csr_decision_prompt(&detail.object, approve),
+            label,
+            move || run(action, serde_json::json!({})),
+        );
     };
 
     view! {
@@ -148,6 +171,10 @@ pub(crate) fn MobileRowDetail(
                 {is_snapshot_policy.then(|| view! { <Show when=move || allows(ResourceAction::KopiurSnapshotNow)><button class="act" on:click=move |_| run("kopiur-snapshot-now", serde_json::json!({}))>"Snapshot Now"</button></Show> })}
                 {can_create_cnpg_backup.then(|| view! { <Show when=move || allows(ResourceAction::CnpgBackup)><button class="act" on:click=move |_| ask_confirm(confirm, "Create an immediate Backup for this Cluster? Completion is reported separately.", "Create backup", move || run("cnpg-backup", serde_json::json!({})))>"Create backup"</button></Show> })}
                 {is_cnpg_schedule.then(|| view! { <Show when=move || allows(ResourceAction::CnpgSuspend)><button class="act" on:click=move |_| if suspended() { run("cnpg-resume", serde_json::json!({})) } else { run("cnpg-suspend", serde_json::json!({})) }>{move || if suspended() { "Resume" } else { "Suspend" }}</button></Show> })}
+                {is_csr.then(|| view! { <Show when=move || allows(ResourceAction::CsrDecide) && csr_undecided()>
+                    <button class="act" on:click=move |_| decide_csr(true)>"Approve"</button>
+                    <button class="act danger" on:click=move |_| decide_csr(false)>"Deny"</button>
+                </Show> })}
                 {is_pod.then(|| view! { <Show when=move || allows(ResourceAction::Exec)><button class="act" on:click=move |_| {
                     let target = target_value.get_value();
                     exec.set(Some(ExecTarget { namespace: target.namespace.unwrap_or_default(), pod: target.name, container: None, pending: false, node_shell: false, image: String::new() }));

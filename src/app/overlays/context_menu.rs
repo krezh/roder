@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 use roder_core::ResourceKind;
 
-use crate::app::controllers::detail::fetch_selection_permissions;
+use crate::app::controllers::detail::{csr_selection_prompt, fetch_selection_permissions};
 use crate::app::events::{fire_action, fire_action_with};
 use crate::app::resource_actions::{ActionSurface, ResourceActionModel, ResourceMenuAction};
 use crate::app::state::{
@@ -325,6 +325,21 @@ pub(crate) fn ContextMenu() -> impl IntoView {
                     do_close();
                 }
             };
+            macro_rules! csr_act {
+                ($action:literal, $label:literal, $approve:literal) => {{
+                    let ts = targets.clone();
+                    move |_| {
+                        let ts = ts.clone();
+                        ask_confirm(confirm, csr_selection_prompt(ts.len(), $approve), $label, move || {
+                            fire_action(toast, $action, &ts);
+                            if let Some(sel) = table_selected.get_value() { sel.set(Default::default()); }
+                        });
+                        do_close();
+                    }
+                }};
+            }
+            let approve_csr = csr_act!("csr-approve", "Approve", true);
+            let deny_csr = csr_act!("csr-deny", "Deny", false);
             let cordon    = bulk_act!("cordon");
             let uncordon  = bulk_act!("uncordon");
             // Opens the drain options dialog (`overlays::drain`) rather than
@@ -451,6 +466,7 @@ pub(crate) fn ContextMenu() -> impl IntoView {
                 ResourceMenuAction::CnpgResume,
                 ResourceMenuAction::FluxSuspend, ResourceMenuAction::FluxResume,
                 ResourceMenuAction::ExternalSecretsRefresh, ResourceMenuAction::CertificateRenew,
+                ResourceMenuAction::CsrApprove, ResourceMenuAction::CsrDeny,
                 ResourceMenuAction::Cordon, ResourceMenuAction::Uncordon, ResourceMenuAction::Drain,
             ];
             let has_operate = actions.supports_any(&operate_actions);
@@ -672,6 +688,8 @@ pub(crate) fn ContextMenu() -> impl IntoView {
                     })}
                     {actions.supports(ResourceMenuAction::ExternalSecretsRefresh).then(|| view! { <button class="ctx-item" role="menuitem" on:click=refresh>"Refresh secret"</button> })}
                     {actions.supports(ResourceMenuAction::CertificateRenew).then(|| view! { <button class="ctx-item" role="menuitem" on:click=renew_certificate>"Force renewal"</button> })}
+                    {actions.supports(ResourceMenuAction::CsrApprove).then(|| view! { <button class="ctx-item" role="menuitem" on:click=approve_csr>"Approve request…"</button> })}
+                    {actions.supports(ResourceMenuAction::CsrDeny).then(|| view! { <button class="ctx-item danger" role="menuitem" on:click=deny_csr>"Deny request…"</button> })}
                     {actions.supports(ResourceMenuAction::Cordon).then(|| view! { <button class="ctx-item" role="menuitem" on:click=cordon>"Cordon node"</button> })}
                     {actions.supports(ResourceMenuAction::Uncordon).then(|| view! { <button class="ctx-item" role="menuitem" on:click=uncordon>"Uncordon node"</button> })}
                     {actions.supports(ResourceMenuAction::Drain).then(|| view! { <button class="ctx-item caution" role="menuitem" on:click=drain>"Drain node…"</button> })}

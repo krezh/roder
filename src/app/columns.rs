@@ -53,7 +53,7 @@ pub(crate) fn column_kind(column: &str) -> ColumnKind {
         "Name" => ColumnKind::Name,
         "Namespace" => ColumnKind::Namespace,
         "Age" => ColumnKind::Age,
-        "Phase" | "Status" | "Ready" => ColumnKind::Status,
+        "Phase" | "Status" | "Ready" | "Condition" => ColumnKind::Status,
         "Mount" | "Attached" => ColumnKind::Bool,
         "%CPU/R" | "%CPU/L" | "%MEM/R" | "%MEM/L" | "%Used" => ColumnKind::Percent,
         _ if column.starts_with("CPU") || column.starts_with("MEM") || column.starts_with('%') => {
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn state_columns_are_classified() {
-        for column in ["Phase", "Status", "Ready"] {
+        for column in ["Phase", "Status", "Ready", "Condition"] {
             assert_eq!(column_kind(column), ColumnKind::Status);
             assert!(column_kind(column).is_state());
         }

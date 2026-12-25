@@ -157,6 +157,39 @@ mod tests {
     }
 
     #[test]
+    fn csr_decisions_are_limited_to_signing_requests() {
+        let csr = capabilities("certificates.k8s.io", "v1", "CertificateSigningRequest");
+        assert!(csr.supports(ResourceAction::CsrDecide));
+        let certificate = capabilities("cert-manager.io", "v1", "CertificateRequest");
+        assert!(!certificate.supports(ResourceAction::CsrDecide));
+        for name in ["csr-approve", "csr-deny"] {
+            assert_eq!(
+                ResourceAction::from_api_name(name),
+                Some(ResourceAction::CsrDecide)
+            );
+        }
+    }
+
+    #[test]
+    fn csr_state_follows_conditions_and_issuance() {
+        let state = |types: &[&str], certificate: &str| {
+            let conditions: Vec<_> = types
+                .iter()
+                .map(|type_| serde_json::json!({"type": type_, "status": "True"}))
+                .collect();
+            csr_state(&serde_json::json!({
+                "status": {"conditions": conditions, "certificate": certificate}
+            }))
+        };
+        assert_eq!(csr_state(&serde_json::json!({})), CsrState::Pending);
+        assert_eq!(state(&[], ""), CsrState::Pending);
+        assert_eq!(state(&["Approved"], ""), CsrState::Approved);
+        assert_eq!(state(&["Approved"], "LS0t"), CsrState::Issued);
+        assert_eq!(state(&["Denied"], ""), CsrState::Denied);
+        assert_eq!(state(&["Approved", "Failed"], ""), CsrState::Failed);
+    }
+
+    #[test]
     fn api_action_names_map_to_semantic_capabilities() {
         assert_eq!(
             ResourceAction::from_api_name("flux-resume"),

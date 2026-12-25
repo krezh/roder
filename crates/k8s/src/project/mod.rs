@@ -30,9 +30,9 @@ pub(crate) use self::accessors::{parse_timestamp, ts_string};
 use self::certmanager::{acme_state_cells, certificate_cells, certrequest_cells, issuer_cells};
 use self::cnpg::{backup_cells, cluster_cells, pooler_cells, scheduled_backup_cells};
 use self::core::{
-    configmap_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells, ingress_cells,
-    namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells, resource_quota_cells,
-    secret_cells, service_cells, storageclass_cells, volumeattachment_cells,
+    configmap_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells,
+    ingress_cells, namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells,
+    resource_quota_cells, secret_cells, service_cells, storageclass_cells, volumeattachment_cells,
 };
 use self::eso::{cluster_external_secret_cells, eso_generic_cells, external_secret_cells};
 use self::flux::ready_message_cells;
@@ -326,6 +326,9 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("", "Secret") => view!(&["Type", "Data"], Plain(secret_cells)),
         ("", "ConfigMap") => view!(&["Data"], Plain(configmap_cells)),
         ("", "ResourceQuota") => view!(&["%Used", "Fullest"], Plain(resource_quota_cells)),
+        ("certificates.k8s.io", "CertificateSigningRequest") => {
+            view!(&["Condition"], Plain(csr_cells))
+        }
         ("", "Event") => view!(
             &["Last Seen", "Type", "Reason", "Object", "Message"],
             Plain(event_cells)
@@ -628,6 +631,7 @@ fn enhancement_headers(group: &str, kind: &str) -> &'static [&'static str] {
         ("", "PersistentVolumeClaim") => &["Usage", "Mount"],
         ("", "Event" | "ResourceQuota")
         | ("batch", "CronJob")
+        | ("certificates.k8s.io", "CertificateSigningRequest")
         | ("storage.k8s.io", "VolumeAttachment") => explicit_view(group, kind)
             .map(|view| view.headers)
             .unwrap_or(&[]),
@@ -661,6 +665,10 @@ fn enhancement_values(
         }
         ("", "ResourceQuota") => {
             let (cells, status) = resource_quota_cells(data);
+            (cells, vec![], status)
+        }
+        ("certificates.k8s.io", "CertificateSigningRequest") => {
+            let (cells, status) = csr_cells(data);
             (cells, vec![], status)
         }
         ("batch", "CronJob") => {
@@ -1606,6 +1614,69 @@ mod tests {
                 "Active"
             ]
         );
+    }
+
+    #[test]
+    fn csr_layout_replaces_the_server_condition_with_live_state() {
+        let definitions = [
+            column("Name", 0),
+            column("Age", 0),
+            column("SignerName", 0),
+            column("Requestor", 0),
+            column("RequestedDuration", 0),
+            column("Condition", 0),
+        ];
+        let (group, kind) = ("certificates.k8s.io", "CertificateSigningRequest");
+        let layout = table_layout(group, kind, true, &definitions);
+        assert_eq!(
+            layout.columns[2..],
+            [
+                "SignerName",
+                "Requestor",
+                "RequestedDuration",
+                "Condition",
+                "Age"
+            ]
+        );
+        for (status, expected, health) in [
+            (json!({}), "Pending", RowStatus::Pending),
+            (
+                json!({"conditions": [{"type": "Approved", "status": "True"}]}),
+                "Approved",
+                RowStatus::Ok,
+            ),
+            (
+                json!({"conditions": [{"type": "Denied", "status": "True"}]}),
+                "Denied",
+                RowStatus::Error,
+            ),
+        ] {
+            let table_row = TableRow {
+                cells: vec![
+                    json!("node-1"),
+                    json!("2d"),
+                    json!("kubernetes.io/kubelet-serving"),
+                    json!("system:node:node-1"),
+                    json!("<none>"),
+                    json!("stale"),
+                ],
+                object: Some(
+                    serde_json::from_value(json!({
+                        "apiVersion": "certificates.k8s.io/v1",
+                        "kind": kind,
+                        "metadata": {"name": "node-1", "uid": "csr-1"},
+                        "status": status
+                    }))
+                    .unwrap(),
+                ),
+                ..Default::default()
+            };
+            let row = project_table_row(group, kind, &layout, &table_row, None, None)
+                .unwrap()
+                .0;
+            assert_eq!(row.cells[5], expected);
+            assert_eq!(row.status, health);
+        }
     }
 
     #[test]

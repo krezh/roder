@@ -5,7 +5,7 @@
 use leptos::prelude::*;
 use roder_core::ResourceAction;
 
-use crate::app::controllers::detail::SelectionPermissions;
+use crate::app::controllers::detail::{csr_selection_prompt, SelectionPermissions};
 use crate::app::events::UidSet;
 use crate::app::ui::confirm::{ask_confirm, Confirm};
 use crate::app::ui::delete::{ask_delete, DeleteRequest};
@@ -40,6 +40,8 @@ pub(crate) fn MobileBulkBar(
     #[prop(default = false)] bulk_kopiur: bool,
     #[prop(default = false)] bulk_cnpg_backup: bool,
     #[prop(default = false)] bulk_cnpg_suspend: bool,
+    #[prop(default = false)] bulk_csr: bool,
+    #[prop(optional, into)] can_decide_csrs: Option<Signal<bool>>,
     #[prop(optional, into)] suspend_state: Option<Signal<Option<bool>>>,
 ) -> impl IntoView {
     let confirm = expect_context::<RwSignal<Option<Confirm>>>();
@@ -141,6 +143,19 @@ pub(crate) fn MobileBulkBar(
                     {move || (suspend_state.and_then(|signal| signal.get()) != Some(false)).then(|| view! {
                         <button class="act" disabled=move || !allowed(ResourceAction::CnpgSuspend) on:click=move |_| do_bulk("cnpg-resume")>{move || label(ResourceAction::CnpgSuspend, "Resume")}</button>
                     })}
+                })}
+                {bulk_csr.then(|| {
+                    let decide = move |action: &'static str, label: &'static str, approve: bool| {
+                        let count = selected.get_untracked().len();
+                        ask_confirm(confirm, csr_selection_prompt(count, approve), label, move || do_bulk(action));
+                    };
+                    let blocked = move || !can_decide_csrs.is_some_and(|value| value.get()) || !allowed(ResourceAction::CsrDecide);
+                    view! {
+                        <button class="act" disabled=blocked
+                            on:click=move |_| decide("csr-approve", "Approve", true)>{move || label(ResourceAction::CsrDecide, "Approve")}</button>
+                        <button class="act danger" disabled=blocked
+                            on:click=move |_| decide("csr-deny", "Deny", false)>{move || label(ResourceAction::CsrDecide, "Deny")}</button>
+                    }
                 })}
                 <button class="act danger" disabled=move || !allowed(ResourceAction::Delete) on:click=move |_| {
                     let n = selected.get_untracked().len();

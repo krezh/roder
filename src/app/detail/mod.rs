@@ -8,8 +8,8 @@ pub(crate) mod pods;
 use crate::app::cnpg::CnpgBackupsTab;
 use crate::app::components::table::ScaleControl;
 use crate::app::controllers::detail::{
-    format_bytes, short_fingerprint, talos_action, talos_config_diff, talos_node, DetailTab as Tab,
-    ResourceDetailController,
+    csr_decision_prompt, format_bytes, short_fingerprint, talos_action, talos_config_diff,
+    talos_node, DetailTab as Tab, ResourceDetailController,
 };
 use crate::app::logs::LogsView;
 use crate::app::resource_actions::AvailableActions;
@@ -23,7 +23,7 @@ use crate::app::util::json::selector_from;
 use crate::app::util::yaml_hl;
 use crate::data;
 use leptos::prelude::*;
-use roder_core::ResourceAction;
+use roder_core::{CsrState, ResourceAction};
 
 use self::info::info_view;
 use self::metrics::MetricsChart;
@@ -136,6 +136,7 @@ pub(crate) fn RowDetail(
     let is_kopiur_snapshot_policy = available.supports(ResourceAction::KopiurSnapshotNow);
     let can_create_cnpg_backup = available.supports(ResourceAction::CnpgBackup);
     let is_cnpg_schedule = available.supports(ResourceAction::CnpgSuspend);
+    let is_csr = available.supports(ResourceAction::CsrDecide);
     let is_cnpg_cluster = group == "postgresql.cnpg.io" && kind == "Cluster";
     let ns = target.namespace.clone().unwrap_or_default();
     let pod = target.name.clone();
@@ -194,8 +195,30 @@ pub(crate) fn RowDetail(
             .is_some_and(|detail| roder_core::job_lifecycle(&detail.object).is_terminal())
     };
 
+    let csr_undecided = move || {
+        obj.get()
+            .flatten()
+            .is_some_and(|detail| roder_core::csr_state(&detail.object) == CsrState::Pending)
+    };
+
     let run = move |action: &'static str, extra: serde_json::Value| {
         controller.run(tv.get_value(), action, extra, on_delete);
+    };
+    let decide_csr = move |approve: bool| {
+        let Some(detail) = obj.get_untracked().flatten() else {
+            return;
+        };
+        let (label, action) = if approve {
+            ("Approve", "csr-approve")
+        } else {
+            ("Deny", "csr-deny")
+        };
+        ask_confirm(
+            confirm,
+            csr_decision_prompt(&detail.object, approve),
+            label,
+            move || run(action, serde_json::json!({})),
+        );
     };
 
     view! {
@@ -295,6 +318,12 @@ pub(crate) fn RowDetail(
                         <Show when=is_suspended fallback=|| ()>
                             <button class="act" on:click=move |_| run("cnpg-resume", serde_json::json!({}))>"Resume"</button>
                         </Show>
+                    </Show>
+                })}
+                {is_csr.then(|| view! {
+                    <Show when=move || allows(ResourceAction::CsrDecide) && csr_undecided() fallback=|| ()>
+                        <button class="act" on:click=move |_| decide_csr(true)>"Approve"</button>
+                        <button class="act danger" on:click=move |_| decide_csr(false)>"Deny"</button>
                     </Show>
                 })}
                 {is_pod.then(|| {

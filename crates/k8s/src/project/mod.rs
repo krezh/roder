@@ -33,8 +33,8 @@ use self::cilium::{
     bgp_cluster_cells, bgp_node_cells, bgp_peer_config_cells, load_balancer_pool_cells,
 };
 use self::cnpg::{
-    backup_cells, cluster_cells, failover_quorum_cells, object_store_cells, pooler_cells,
-    scheduled_backup_cells,
+    backup_cells, cluster_cells, failover_quorum_cells, image_catalog_cells, object_store_cells,
+    pooler_cells, scheduled_backup_cells,
 };
 use self::core::{
     configmap_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells,
@@ -225,6 +225,9 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
             &["Cluster", "Type", "Instances", "Phase", "Reason"],
             Plain(pooler_cells)
         ),
+        ("postgresql.cnpg.io", "ImageCatalog" | "ClusterImageCatalog") => {
+            custom_view!(&["Majors", "Images"], Plain(image_catalog_cells))
+        }
         ("postgresql.cnpg.io", "FailoverQuorum") => custom_view!(
             &["Primary", "Method", "Required", "Standbys"],
             Plain(failover_quorum_cells)

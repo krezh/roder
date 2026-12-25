@@ -186,6 +186,24 @@ pub(crate) fn failover_quorum_cells(data: &Value) -> (Vec<String>, RowStatus) {
     )
 }
 
+/// ImageCatalog and ClusterImageCatalog: pure configuration, so no health.
+pub(crate) fn image_catalog_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let images = data
+        .pointer("/spec/images")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some((int_at(entry, &["major"])?, str_at(entry, &["image"])?)))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let majors = images
+        .keys()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let images = images.into_values().collect::<Vec<_>>().join("\n");
+    (vec![majors, images], RowStatus::Ok)
+}
+
 fn cluster_phase_status(phase: &str, ready: i64, instances: i64) -> RowStatus {
     let phase = phase.to_ascii_lowercase();
     if phase.contains("unrecoverable")
@@ -296,6 +314,18 @@ mod tests {
         assert_eq!(status, RowStatus::Ok);
         assert_eq!(failover_quorum_cells(&quorum(3)).1, RowStatus::Warn);
         assert_eq!(failover_quorum_cells(&json!({})).1, RowStatus::Pending);
+    }
+
+    #[test]
+    fn image_catalog_lists_majors_in_order() {
+        let catalog = json!({"spec": {"images": [
+            {"major": 18, "image": "postgresql:18"},
+            {"major": 9, "image": "postgresql:9"}
+        ]}});
+        assert_eq!(
+            image_catalog_cells(&catalog).0,
+            ["9, 18", "postgresql:9\npostgresql:18"]
+        );
     }
 
     #[test]

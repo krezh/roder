@@ -115,10 +115,152 @@ pub(crate) fn gatewayclass_cells(data: &Value) -> (Vec<String>, RowStatus) {
     )
 }
 
+/// A grant has no status: existing is what makes it effective.
+pub(crate) fn reference_grant_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let from = references(data, "/spec/from", |reference| {
+        format!(
+            "{}/{}",
+            field(reference, "namespace"),
+            field(reference, "kind")
+        )
+    });
+    let to = references(data, "/spec/to", |reference| {
+        let kind = field(reference, "kind");
+        match field(reference, "name") {
+            "" => format!("{kind}/*"),
+            name => format!("{kind}/{name}"),
+        }
+    });
+    (vec![from, to], RowStatus::Ok)
+}
+
+pub(crate) fn backend_tls_policy_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let hostname = str_at(data, &["spec", "validation", "hostname"]).unwrap_or_default();
+    let (message, status) = policy_status(data);
+    (vec![policy_targets(data), hostname, message], status)
+}
+
+/// What a policy attaches to: its target references, or its selectors by kind.
+fn policy_targets(data: &Value) -> String {
+    let named = |reference: &Value| {
+        let target = format!("{}/{}", field(reference, "kind"), field(reference, "name"));
+        match field(reference, "sectionName") {
+            "" => target,
+            section => format!("{target}:{section}"),
+        }
+    };
+    let mut targets = Vec::new();
+    if let Some(target) = data.pointer("/spec/targetRef") {
+        targets.push(named(target));
+    }
+    targets.push(references(data, "/spec/targetRefs", named));
+    targets.push(references(data, "/spec/targetSelectors", |selector| {
+        format!("{} (selector)", field(selector, "kind"))
+    }));
+    targets.retain(|target| !target.is_empty());
+    targets.join("\n")
+}
+
+/// Policy attachment health across every ancestor. A condition that isn't True
+/// is reported with its message, so one rejecting Gateway isn't hidden by others.
+fn policy_status(data: &Value) -> (String, RowStatus) {
+    let generation = int_at(data, &["metadata", "generation"]);
+    let mut accepted = false;
+    let ancestors = data
+        .pointer("/status/ancestors")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for ancestor in ancestors {
+        let Some(conditions) = ancestor.get("conditions").and_then(Value::as_array) else {
+            continue;
+        };
+        for type_ in ["Accepted", "ResolvedRefs", "Programmed"] {
+            let Some(condition) = condition_from(conditions, generation, type_) else {
+                continue;
+            };
+            match field(condition, "status") {
+                "True" => accepted |= type_ == "Accepted",
+                "False" => return (field(condition, "message").to_string(), RowStatus::Error),
+                _ => return (field(condition, "message").to_string(), RowStatus::Pending),
+            }
+        }
+    }
+    if accepted {
+        ("Accepted".to_string(), RowStatus::Ok)
+    } else {
+        (String::new(), RowStatus::Unknown)
+    }
+}
+
+fn references(data: &Value, path: &str, label: impl Fn(&Value) -> String) -> String {
+    data.pointer(path)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(label)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn field<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reference_grants_list_both_sides() {
+        let grant = json!({"spec": {
+            "from": [{"kind": "SecurityPolicy", "namespace": "default"}],
+            "to": [{"kind": "Service", "name": "outpost"}, {"kind": "Secret"}]
+        }});
+        assert_eq!(
+            reference_grant_cells(&grant),
+            (
+                vec![
+                    "default/SecurityPolicy".to_string(),
+                    "Service/outpost\nSecret/*".to_string()
+                ],
+                RowStatus::Ok
+            )
+        );
+    }
+
+    #[test]
+    fn backend_tls_policy_reports_any_rejecting_ancestor() {
+        let policy = |second: &str| {
+            json!({
+                "metadata": {"generation": 1},
+                "spec": {
+                    "targetRefs": [{"kind": "Service", "name": "api", "sectionName": "https"}],
+                    "validation": {"hostname": "api.internal"}
+                },
+                "status": {"ancestors": [
+                    {"conditions": [{"type": "Accepted", "status": "True"}]},
+                    {"conditions": [
+                        {"type": "Accepted", "status": second, "message": "Invalid CA"}
+                    ]}
+                ]}
+            })
+        };
+        let (cells, status) = backend_tls_policy_cells(&policy("False"));
+        assert_eq!(cells, ["Service/api:https", "api.internal", "Invalid CA"]);
+        assert_eq!(status, RowStatus::Error);
+
+        let (cells, status) = backend_tls_policy_cells(&policy("True"));
+        assert_eq!(cells[2], "Accepted");
+        assert_eq!(status, RowStatus::Ok);
+
+        assert_eq!(
+            backend_tls_policy_cells(&policy("Unknown")).1,
+            RowStatus::Pending
+        );
+        assert_eq!(backend_tls_policy_cells(&json!({})).1, RowStatus::Unknown);
+    }
 
     #[test]
     fn route_conditions_drive_health() {

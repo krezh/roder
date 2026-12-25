@@ -65,6 +65,8 @@ pub(crate) fn operator_summary(object: &Value) -> Option<OperatorSummary> {
     match (group, kind.as_str()) {
         ("ceph.rook.io", "CephCluster") => Some(ceph_cluster(object)),
         ("ceph.rook.io", "CephBlockPool") => Some(ceph_block_pool(object)),
+        ("ceph.rook.io", "CephFilesystem") => Some(ceph_filesystem(object)),
+        ("ceph.rook.io", "CephObjectStore") => Some(ceph_object_store(object)),
         _ => None,
     }
 }
@@ -252,6 +254,106 @@ fn ceph_block_pool(object: &Value) -> OperatorSummary {
     }
 }
 
+fn ceph_filesystem(object: &Value) -> OperatorSummary {
+    let phase = text(object, &["status", "phase"]);
+    let active = text(object, &["spec", "metadataServer", "activeCount"]);
+    let standby = object
+        .pointer("/spec/metadataServer/activeStandby")
+        .and_then(Value::as_bool)
+        == Some(true);
+    let mut stats = vec![
+        Stat::new("Active metadata servers", active).note(if standby {
+            "With hot standby"
+        } else {
+            ""
+        }),
+        pool_redundancy(
+            "Metadata pool",
+            object.pointer("/spec/metadataPool").unwrap_or(&Value::Null),
+        ),
+    ];
+    let data_pools = object
+        .pointer("/spec/dataPools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for pool in data_pools {
+        let mut stat = pool_redundancy("Data pool", pool);
+        let name = text(pool, &["name"]);
+        if !name.is_empty() {
+            stat.note = [name, stat.note]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ");
+        }
+        stats.push(stat);
+    }
+
+    OperatorSummary {
+        title: "Filesystem status",
+        state_class: phase_class(&phase),
+        state: or_unreported(phase),
+        reasons: Vec::new(),
+        stats,
+        covered: &["phase"],
+    }
+}
+
+fn ceph_object_store(object: &Value) -> OperatorSummary {
+    let phase = text(object, &["status", "phase"]);
+    let endpoints = ["secure", "insecure"]
+        .into_iter()
+        .filter_map(|key| {
+            object
+                .pointer(&format!("/status/endpoints/{key}"))?
+                .as_array()
+        })
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    let endpoint = match endpoints.split_first() {
+        Some((first, rest)) => Stat::new("Endpoint", *first).note(rest.join(", ")),
+        None => Stat::new("Endpoint", text(object, &["status", "info", "endpoint"])),
+    };
+    let running = json_str(object, &["status", "replicas"]).unwrap_or_else(|| "0".into());
+    let desired = text(object, &["spec", "gateway", "instances"]);
+    let pool = |label, name: &str| {
+        let pool = object.pointer(&format!("/spec/{name}"));
+        pool_redundancy(label, pool.unwrap_or(&Value::Null))
+    };
+    let mut stats = vec![
+        Stat::new(
+            "Gateways",
+            if desired.is_empty() {
+                running
+            } else {
+                format!("{running}/{desired}")
+            },
+        ),
+        endpoint,
+        pool("Metadata pool", "metadataPool"),
+        pool("Data pool", "dataPool"),
+    ];
+    let zone = text(object, &["spec", "zone", "name"]);
+    if !zone.is_empty() {
+        stats.push(Stat::new("Zone", zone));
+    }
+
+    let message = text(object, &["status", "message"]);
+    OperatorSummary {
+        title: "Object store status",
+        state_class: phase_class(&phase),
+        state: or_unreported(phase),
+        reasons: Some(message)
+            .filter(|message| !message.is_empty())
+            .into_iter()
+            .collect(),
+        stats,
+        covered: &["phase", "message", "replicas"],
+    }
+}
+
 /// How a Ceph pool spec protects its data, and across which failure domain.
 fn pool_redundancy(label: &'static str, pool: &Value) -> Stat {
     let data = number(pool, "/erasureCoded/dataChunks").unwrap_or(0);
@@ -352,6 +454,45 @@ mod tests {
         assert_eq!(stat(&summary, "Redundancy").value, "Erasure coded 2+1");
         assert_eq!(stat(&summary, "Quota").value, "10Gi, 5 objects");
         assert_eq!(stat(&summary, "Mirroring").value, "WARNING");
+    }
+
+    #[test]
+    fn filesystem_and_object_store_describe_daemons_and_pools() {
+        let filesystem = operator_summary(&json!({
+            "apiVersion": "ceph.rook.io/v1",
+            "kind": "CephFilesystem",
+            "spec": {
+                "metadataServer": {"activeCount": 1, "activeStandby": true},
+                "metadataPool": {"replicated": {"size": 3}},
+                "dataPools": [
+                    {"name": "data0", "failureDomain": "host", "replicated": {"size": 3}}
+                ]
+            },
+            "status": {"phase": "Ready"}
+        }))
+        .unwrap();
+        assert_eq!(stat(&filesystem, "Active metadata servers").value, "1");
+        assert_eq!(stat(&filesystem, "Data pool").value, "3 replicas");
+        assert_eq!(stat(&filesystem, "Data pool").note, "data0, One per host");
+
+        let store = operator_summary(&json!({
+            "apiVersion": "ceph.rook.io/v1",
+            "kind": "CephObjectStore",
+            "spec": {
+                "gateway": {"instances": 2},
+                "dataPool": {"erasureCoded": {"dataChunks": 2, "codingChunks": 1}}
+            },
+            "status": {
+                "phase": "Ready",
+                "replicas": 1,
+                "endpoints": {"insecure": ["http://rgw:80"], "secure": []}
+            }
+        }))
+        .unwrap();
+        assert_eq!(stat(&store, "Gateways").value, "1/2");
+        assert_eq!(stat(&store, "Endpoint").value, "http://rgw:80");
+        assert_eq!(stat(&store, "Data pool").value, "Erasure coded 2+1");
+        assert!(store.covers("replicas"));
     }
 
     #[test]

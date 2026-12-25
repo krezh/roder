@@ -12,6 +12,7 @@ use crate::table::{TableColumnDefinition, TableRow};
 
 mod accessors;
 mod certmanager;
+mod cilium;
 mod cnpg;
 mod core;
 mod eso;
@@ -28,6 +29,7 @@ mod workloads;
 
 pub(crate) use self::accessors::{parse_timestamp, ts_string};
 use self::certmanager::{acme_state_cells, certificate_cells, certrequest_cells, issuer_cells};
+use self::cilium::load_balancer_pool_cells;
 use self::cnpg::{backup_cells, cluster_cells, pooler_cells, scheduled_backup_cells};
 use self::core::{
     configmap_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells,
@@ -265,6 +267,16 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("kopiur.home-operations.com", "SnapshotReplication") => {
             custom_view!(REPLICATION_HEADERS, Plain(snapshot_replication_cells))
         }
+        ("cilium.io", "CiliumLoadBalancerIPPool") => custom_view!(
+            &[
+                "Disabled",
+                "Conflicting",
+                "IPs Available",
+                "IPs Used",
+                "IPs Total"
+            ],
+            Plain(load_balancer_pool_cells)
+        ),
         ("monitoring.coreos.com", "Prometheus") => custom_view!(
             &[
                 "Version",

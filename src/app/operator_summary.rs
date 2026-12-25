@@ -80,6 +80,14 @@ pub(crate) fn operator_summary(object: &Value) -> Option<OperatorSummary> {
         ("kopiur.home-operations.com", "SnapshotPolicy") => Some(kopiur_policy(object)),
         ("kopiur.home-operations.com", "Snapshot") => Some(kopiur_snapshot(object)),
         ("kopiur.home-operations.com", "Restore") => Some(kopiur_restore(object)),
+        ("tuppr.home-operations.com", "TalosUpgrade") => {
+            Some(tuppr_upgrade(object, "Talos upgrade", "/spec/talos"))
+        }
+        ("tuppr.home-operations.com", "KubernetesUpgrade") => Some(tuppr_upgrade(
+            object,
+            "Kubernetes upgrade",
+            "/spec/kubernetes",
+        )),
         _ => None,
     }
 }
@@ -668,6 +676,116 @@ fn kopiur_failure(object: &Value) -> Vec<String> {
         .collect()
 }
 
+fn tuppr_upgrade(object: &Value, title: &'static str, target: &str) -> OperatorSummary {
+    let phase = text(object, &["status", "phase"]);
+    let failed_nodes = object
+        .pointer("/status/failedNodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let mut reasons = Vec::new();
+    // On success the message only repeats the phase.
+    if phase != "Completed" {
+        for field in ["message", "lastError"] {
+            let reason = text(object, &["status", field]);
+            if !reason.is_empty() && !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        }
+    }
+    reasons.extend(failed_nodes.iter().map(|node| {
+        let name = text(node, &["nodeName"]);
+        let error = text(node, &["lastError"]);
+        format!("{name}: {error}")
+    }));
+
+    let version = object
+        .pointer(target)
+        .map(|target| text(target, &["version"]))
+        .unwrap_or_default();
+    let mut stats = vec![Stat::new("Target version", version)];
+    if let Some(current) = json_str(object, &["status", "currentVersion"]) {
+        stats.push(Stat::new("Current version", current));
+    }
+    if let Some(completed) = object
+        .pointer("/status/completedNodes")
+        .and_then(Value::as_array)
+    {
+        let failed = failed_nodes.len();
+        stats.push(
+            Stat::new("Nodes upgraded", completed.len().to_string()).note(if failed > 0 {
+                format!("{failed} failed")
+            } else {
+                String::new()
+            }),
+        );
+    }
+    let node = ["currentNode", "controllerNode"]
+        .into_iter()
+        .map(|field| text(object, &["status", field]))
+        .find(|node| !node.is_empty());
+    if let Some(node) = node {
+        stats.push(Stat::new("Working on", node));
+    }
+    let time = |field: &str| json_str(object, &["status", field]).filter(|time| !time.is_empty());
+    if let Some(completed) = time("completedAt") {
+        stats.push(Stat::at("Completed", Some(completed)));
+    } else if let Some(started) = time("startedAt") {
+        stats.push(Stat::at("Started", Some(started)));
+    }
+    if let Some(window) = time("nextMaintenanceWindow") {
+        stats.push(Stat::new("Next maintenance window", window));
+    }
+
+    let history = object
+        .pointer("/status/history")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|run| {
+            let to = text(run, &["toVersion"]);
+            let state = text(run, &["phase"]);
+            let failed = run.pointer("/failedNodes").and_then(Value::as_array);
+            HistoryEntry {
+                title: match json_str(run, &["fromVersion"]) {
+                    Some(from) => format!("{from} → {to}"),
+                    None => to,
+                },
+                state_class: phase_class(&state),
+                state,
+                note: failed
+                    .filter(|nodes| !nodes.is_empty())
+                    .map(|nodes| format!("{} nodes failed", nodes.len()))
+                    .unwrap_or_default(),
+                timestamp: json_str(run, &["completedAt"])
+                    .or_else(|| json_str(run, &["startedAt"])),
+            }
+        })
+        .collect();
+
+    OperatorSummary {
+        title,
+        state_class: phase_class(&phase),
+        state: or_unreported(phase),
+        reasons,
+        stats,
+        history,
+        covered: &[
+            "phase",
+            "message",
+            "lastError",
+            "currentVersion",
+            "targetVersion",
+            "currentNode",
+            "controllerNode",
+            "completedAt",
+            "startedAt",
+            "nextMaintenanceWindow",
+        ],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -859,6 +977,56 @@ mod tests {
             json!({"phase": "Completed", "resolved": {"resolution": "NoSnapshot"}}),
         );
         assert_eq!(stat(&empty, "Snapshot").value, "None found");
+    }
+
+    #[test]
+    fn upgrades_show_progress_failures_and_history() {
+        let upgrade = |kind: &str, spec: Value, status: Value| {
+            operator_summary(&json!({
+                "apiVersion": "tuppr.home-operations.com/v1alpha1",
+                "kind": kind,
+                "spec": spec,
+                "status": status
+            }))
+            .unwrap()
+        };
+        let talos = upgrade(
+            "TalosUpgrade",
+            json!({"talos": {"version": "v1.15.0"}}),
+            json!({
+                "phase": "Failed",
+                "message": "upgrade failed",
+                "currentNode": "",
+                "completedNodes": ["a"],
+                "failedNodes": [{"nodeName": "b", "lastError": "timeout"}],
+                "history": [{
+                    "toVersion": "v1.14.7",
+                    "phase": "Completed",
+                    "completedAt": "2026-12-06T03:41:37Z"
+                }]
+            }),
+        );
+        assert_eq!(talos.state_class, "error");
+        assert_eq!(talos.reasons, ["upgrade failed", "b: timeout"]);
+        assert_eq!(stat(&talos, "Target version").value, "v1.15.0");
+        assert_eq!(stat(&talos, "Nodes upgraded").note, "1 failed");
+        assert!(!talos.stats.iter().any(|stat| stat.label == "Working on"));
+        assert_eq!(talos.history[0].title, "v1.14.7");
+
+        let kubernetes = upgrade(
+            "KubernetesUpgrade",
+            json!({"kubernetes": {"version": "v1.38.0"}}),
+            json!({
+                "phase": "Completed",
+                "message": "done",
+                "currentVersion": "v1.38.0",
+                "completedAt": "2026-12-24T17:17:24Z",
+                "history": [{"fromVersion": "v1.37.4", "toVersion": "v1.38.0", "phase": "Completed"}]
+            }),
+        );
+        assert_eq!(kubernetes.state_class, "ok");
+        assert!(kubernetes.reasons.is_empty());
+        assert_eq!(kubernetes.history[0].title, "v1.37.4 → v1.38.0");
     }
 
     #[test]

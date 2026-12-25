@@ -54,6 +54,11 @@ mod tests {
         assert!(daemon_set.supports(ResourceAction::Restart));
         assert!(!daemon_set.supports(ResourceAction::Scale));
 
+        let controller = capabilities("", "v1", "ReplicationController");
+        assert!(controller.supports(ResourceAction::Scale));
+        assert!(controller.supports(ResourceAction::Logs));
+        assert!(!controller.supports(ResourceAction::Restart));
+
         let pod = capabilities("", "v1", "Pod");
         assert!(pod.supports(ResourceAction::Exec));
         assert!(pod.supports(ResourceAction::DebugExec));

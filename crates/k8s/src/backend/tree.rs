@@ -180,6 +180,18 @@ const RELATIONSHIP_PROVIDERS: &[ProviderRegistration] = &[
         provider: RelationshipProvider::WorkloadPods,
     },
     ProviderRegistration {
+        group: "",
+        version: Some("v1"),
+        kind: "ReplicationController",
+        provider: RelationshipProvider::OwnedChildren,
+    },
+    ProviderRegistration {
+        group: "",
+        version: Some("v1"),
+        kind: "ReplicationController",
+        provider: RelationshipProvider::WorkloadPods,
+    },
+    ProviderRegistration {
         group: "batch",
         version: Some("v1"),
         kind: "CronJob",
@@ -2158,6 +2170,7 @@ fn is_workload(group: &str, kind: &str) -> bool {
             "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"
         ))
         || (group == "batch" && kind == "Job")
+        || (group.is_empty() && kind == "ReplicationController")
 }
 
 fn is_expandable_kind(group: &str, kind: &str) -> bool {
@@ -2306,6 +2319,7 @@ fn owned_child_kind(group: &str, kind: &str) -> Option<(&'static str, &'static s
     match (group, kind) {
         ("apps", "Deployment") => Some(("apps", "ReplicaSet")),
         ("apps", "ReplicaSet" | "StatefulSet" | "DaemonSet") => Some(("", "Pod")),
+        ("", "ReplicationController") => Some(("", "Pod")),
         ("batch", "CronJob") => Some(("batch", "Job")),
         ("batch", "Job") => Some(("", "Pod")),
         _ => None,

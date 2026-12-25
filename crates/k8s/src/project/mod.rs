@@ -138,7 +138,9 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("apps", "Deployment") => view!(&["Ready", "Available"], Plain(deployment_cells)),
         ("apps", "StatefulSet") => view!(&["Ready", "Available"], Plain(statefulset_cells)),
         ("apps", "DaemonSet") => view!(&["Ready", "Available"], Plain(daemonset_cells)),
-        ("apps", "ReplicaSet") => view!(&["Ready"], Plain(replicaset_cells)),
+        ("apps", "ReplicaSet") | ("", "ReplicationController") => {
+            view!(&["Ready"], Plain(replicaset_cells))
+        }
         ("batch", "Job") => view!(&["Completions", "Status"], Plain(job_cells)),
         ("batch", "CronJob") => view!(
             &[
@@ -934,6 +936,7 @@ mod tests {
             ("apps", "StatefulSet", &["Ready", "Available"]),
             ("apps", "DaemonSet", &["Ready", "Available"]),
             ("apps", "ReplicaSet", &["Ready"]),
+            ("", "ReplicationController", &["Ready"]),
             ("batch", "Job", &["Completions", "Status"]),
             (
                 "batch",

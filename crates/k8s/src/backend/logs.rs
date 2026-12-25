@@ -279,6 +279,14 @@ pub(super) fn workload_label_selector(data: &serde_json::Value) -> Result<String
         .get("spec")
         .and_then(|spec| spec.get("selector"))
         .ok_or_else(|| "workload has no label selector".to_string())?;
+    // A ReplicationController's selector is a plain label map.
+    let plain_labels = selector
+        .as_object()
+        .is_some_and(|labels| !labels.is_empty() && labels.values().all(|value| value.is_string()));
+    if plain_labels {
+        let selector = serde_json::json!({ "matchLabels": selector });
+        return label_selector(&selector, false, "workload");
+    }
     label_selector(selector, false, "workload")
 }
 
@@ -443,6 +451,12 @@ mod tests {
             workload_label_selector(&data).unwrap(),
             "!deprecated,app=api,managed,tier in (web,worker),track notin (canary)"
         );
+    }
+
+    #[test]
+    fn replication_controller_selector_is_a_plain_label_map() {
+        let data = json!({"spec": {"selector": {"app": "api", "tier": "web"}}});
+        assert_eq!(workload_label_selector(&data).unwrap(), "app=api,tier=web");
     }
 
     #[test]

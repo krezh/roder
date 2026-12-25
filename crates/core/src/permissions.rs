@@ -40,6 +40,10 @@ impl ResourceCapabilities {
         if group == "apps" && matches!(kind, "Deployment" | "StatefulSet" | "ReplicaSet") {
             bits |= bit(ResourceAction::Scale);
         }
+        // No Restart: a ReplicationController doesn't roll out template changes.
+        if group.is_empty() && kind == "ReplicationController" {
+            bits |= bits_for(&[ResourceAction::Scale, ResourceAction::Logs]);
+        }
         if group == "batch" && kind == "Job" {
             bits |= bits_for(&[ResourceAction::JobRerun, ResourceAction::Logs]);
         }

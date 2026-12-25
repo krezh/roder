@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.2.2](https://github.com/krezh/roder/compare/0.2.1...0.2.2) (2026-12-25)
+
+
+### Features
+
+* **alerts:** link alerts to Flux, CNPG, Rook, cert-manager and External Secrets resources ([2623950](https://github.com/krezh/roder/commit/26239503bb7ea9959dcb76d3f5942045f8ac37a4))
+* **cilium:** project BGP cluster, node and peer readiness ([b2cf4dd](https://github.com/krezh/roder/commit/b2cf4dda24c7e6da9a9cda59412ba880a9f989dc))
+* **cilium:** project LoadBalancer IP pool availability ([f375c45](https://github.com/krezh/roder/commit/f375c45dbe438497b3b15ecf10b4e30344c7d173))
+* **cilium:** project policy validity and endpoint health ([c15040f](https://github.com/krezh/roder/commit/c15040f720dca52d486971c8609df275316199a3))
+* **cnpg:** project Barman ObjectStore recovery windows ([b885eb0](https://github.com/krezh/roder/commit/b885eb0e02be0a74e3d235eeb488b2d63cc50635))
+* **cnpg:** project FailoverQuorum ([6de89d9](https://github.com/krezh/roder/commit/6de89d9e97d835f997b62151762e5df2639a75df))
+* **cnpg:** project image catalogs ([5cc741f](https://github.com/krezh/roder/commit/5cc741f85bf5427758042856ffe353d456e6bcd4))
+* **cronjobs:** add suspend and resume actions ([1674e9b](https://github.com/krezh/roder/commit/1674e9bfe608bee1539169c1f6894edf772e6d92))
+* **detail:** open referenced resources from detail summaries ([d59496a](https://github.com/krezh/roder/commit/d59496aa8cc6f686c6ac793d9e1310c1a064ce4a))
+* **detail:** summarize CephBlockPool redundancy, quota and mirroring ([0c3c802](https://github.com/krezh/roder/commit/0c3c8025d8b7ba5e38decac0199a21748bbd479b))
+* **detail:** summarize CephCluster health, capacity and daemons ([09fb4cd](https://github.com/krezh/roder/commit/09fb4cdc57279b83ca9c3a286ee41696143a0342))
+* **detail:** summarize CephFilesystem and CephObjectStore ([b1188ff](https://github.com/krezh/roder/commit/b1188ff4256fc6d1cd2ba589141f1c027f92468b))
+* **detail:** summarize Kopiur policies and snapshots ([18fd93c](https://github.com/krezh/roder/commit/18fd93c780a38f85f97f757e24fb542139a72114))
+* **detail:** summarize Kopiur restore progress and history ([1850bd8](https://github.com/krezh/roder/commit/1850bd8d837f40c866425c16dd069b9041f93f23))
+* **detail:** summarize Talos and Kubernetes upgrades ([96a3b34](https://github.com/krezh/roder/commit/96a3b34e400d39dcbd7442d86259e3350d02cbef))
+* **envoy:** project gateway policies ([1f27cc7](https://github.com/krezh/roder/commit/1f27cc774ff62f0fb6bf931eb21dd6c0c575ca9b))
+* **gateway:** project ReferenceGrant and BackendTLSPolicy ([f323874](https://github.com/krezh/roder/commit/f3238746ee10f1cffdbf0835d982c677f010f10b))
+* **kopiur:** project repositories, restores and replications ([1d1869a](https://github.com/krezh/roder/commit/1d1869af9fa0dc0e454514f5e29994351ed583d1))
+* **mobile:** choose the summary columns per resource kind ([fc864c2](https://github.com/krezh/roder/commit/fc864c2b0759311336d338249a9905b0a76455c9))
+* **monitoring:** project PrometheusRule groups and rules ([a97985a](https://github.com/krezh/roder/commit/a97985a29bbed2517bc74b2d311461b4b48c627c))
+* **monitoring:** project scrape targets of monitors, probes and scrape configs ([2298d52](https://github.com/krezh/roder/commit/2298d5276e8ee9ec58f2fb16c29d6187515f1448))
+* **resources:** add CSR status and approve and deny actions ([81c09cd](https://github.com/krezh/roder/commit/81c09cd64e271bc0487dc0dba8e58a4fc96aee95))
+* **resources:** show CustomResourceDefinition status ([0ef9c1a](https://github.com/krezh/roder/commit/0ef9c1a270367ffa6f380ef4ff986ed6927219be))
+* **resources:** show ResourceQuota utilization and health ([09d5629](https://github.com/krezh/roder/commit/09d5629c0043c4c64af80c99d6495423a85bd4d5))
+* **resources:** summarize NetworkPolicy rules ([39ebc09](https://github.com/krezh/roder/commit/39ebc09ede69417b17598b3656cc0aa60d294d63))
+* **resources:** support ReplicationControllers ([447c796](https://github.com/krezh/roder/commit/447c7962dd481e5ad6a2e3945f104282b5e38dbb))
+* **rook:** project ObjectBuckets ([1aadc66](https://github.com/krezh/roder/commit/1aadc6614c5034b0aa2f2d626fea2a045af4bead))
+* **ui:** give Kopiur and Tuppr their own categories ([a7e19eb](https://github.com/krezh/roder/commit/a7e19eb6349099ffb85d03848449a12096df6e0c))
+
+
+### Bug Fixes
+
+* **cargo:** update wasm-bindgen ([#516](https://github.com/krezh/roder/issues/516)) ([1b8f4d7](https://github.com/krezh/roder/commit/1b8f4d733ab7dc3c5af80c83ed60351cabc5b4e5))
+* **detail:** use readable action messages in the detail view ([6f06851](https://github.com/krezh/roder/commit/6f0685108d029f9b2547dcf146079f080a47bc45))
+
+
+### Documentation
+
+* **bulk-bar:** correct the mixed suspend selection comment ([e10ca80](https://github.com/krezh/roder/commit/e10ca80343b96f5d5ad2d84083eef869c006dd9d))
+
+
+### Miscellaneous Chores
+
+* **cargo:** lock file maintenance cargo.lock ([#514](https://github.com/krezh/roder/issues/514)) ([0a6fbbc](https://github.com/krezh/roder/commit/0a6fbbc1e1c54aae2e77a88fc34702d37e3b71d9))
+* **cargo:** lock file maintenance cargo.lock ([#517](https://github.com/krezh/roder/issues/517)) ([45b259d](https://github.com/krezh/roder/commit/45b259d74f209df28b830b895f8ad7bf223aad9f))
+* remove TODO.md, tracked in OpenTodo ([d97f839](https://github.com/krezh/roder/commit/d97f839461c5dcffd5601331a8e16ebb0b92611f))
+
+
+### Tests
+
+* **tuppr:** cover upgrade table layouts ([ca93a35](https://github.com/krezh/roder/commit/ca93a350a9a6e2b93c5a03285ebc3d733961e076))
+
+
+### Build System
+
+* **leptos:** erase component types in release builds ([4ca29c3](https://github.com/krezh/roder/commit/4ca29c3b831befb5d3f6ed269941a4085b0adc46))
+
 ## [0.2.1](https://github.com/krezh/roder/compare/0.2.0...0.2.1) (2026-12-23)
 
 

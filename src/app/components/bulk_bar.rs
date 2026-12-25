@@ -95,8 +95,8 @@ pub(crate) fn BulkBar(
                 })
             })
     };
-    // Suspend and Resume are offered only when the selection agrees, so a mixed
-    // selection can't be flipped half one way and half the other.
+    // `None` for a mixed selection, which offers both Suspend and Resume so the
+    // whole group can be set to either state.
     let suspend_state = move || -> Option<bool> {
         let uids = selected.get();
         rows.with(|rm| {

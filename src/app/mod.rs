@@ -30,6 +30,7 @@ mod keys;
 mod log_stream;
 mod logs;
 mod mobile;
+mod operator_summary;
 mod overlays;
 mod overview;
 mod resource_actions;

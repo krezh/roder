@@ -7,6 +7,7 @@ use roder_core::ObjectDetail;
 use crate::app::controllers::detail::{
     certificate_summary, cnpg_backup_summary, cnpg_cluster_summary, cnpg_scheduled_backup_summary,
 };
+use crate::app::operator_summary::{operator_summary, OperatorSummaryView};
 use crate::app::util::format::{camel_label, condition_class, counted};
 use crate::app::util::json::{
     conditions, container_envs, container_images, data_entries, json_map, json_str, owner_refs,
@@ -65,6 +66,10 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                 "lastScheduleTime" | "nextScheduleTime" | "error"
             )
         });
+    }
+    let operator = operator_summary(o);
+    if let Some(summary) = &operator {
+        stats.retain(|(key, _)| !summary.covers(key));
     }
     let spec_count = section_fields(o, "spec").len();
     let status_detail_count = section_fields(o, "status").len();
@@ -331,6 +336,8 @@ pub(crate) fn info_view(d: ObjectDetail, kind: String) -> impl IntoView {
                     </div>
                 </section>
             })}
+
+            {operator.map(|summary| view! { <OperatorSummaryView summary /> })}
 
             <section class="info-overview" aria-label="Resource overview">
                 <div class="info-overview-heading">

@@ -9,6 +9,7 @@ use crate::app::controllers::detail::{
 };
 use crate::app::jobs::CronJobJobs;
 use crate::app::log_stream::use_log_stream;
+use crate::app::operator_summary::{operator_summary, OperatorSummaryView};
 use crate::app::resource_actions::AvailableActions;
 use crate::app::state::{
     DetailTarget, DrainOpen, DrainTarget, ExecOpen, ExecTarget, TalosFeatures,
@@ -337,6 +338,10 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
             )
         });
     }
+    let operator = operator_summary(object);
+    if let Some(summary) = &operator {
+        status.retain(|(key, _)| !summary.covers(key));
+    }
     let spec_count = section_fields(object, "spec").len();
     let status_detail_count = section_fields(object, "status").len();
     let spec_value = object.get("spec").cloned().unwrap_or_default();
@@ -502,6 +507,8 @@ fn MobileInfo(detail: ObjectDetail, kind: String) -> impl IntoView {
                 </div>
             </section>
         })}
+
+        {operator.map(|summary| view! { <OperatorSummaryView summary /> })}
 
         <section class="info-overview" aria-label="Resource overview">
             <div class="info-overview-heading">

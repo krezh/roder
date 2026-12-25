@@ -57,7 +57,9 @@ use self::prometheus::{
     alertmanager_cells, prometheus_agent_cells, prometheus_cells, thanos_ruler_cells,
 };
 use self::rbac::rolebinding_cells;
-use self::rook::{ceph_cluster_cells, ceph_resource_cells, object_bucket_claim_cells};
+use self::rook::{
+    ceph_cluster_cells, ceph_resource_cells, object_bucket_cells, object_bucket_claim_cells,
+};
 use self::status::generic_status;
 pub(crate) use self::status::{condition, job_lifecycle, JobLifecycle};
 use self::workloads::{
@@ -201,6 +203,16 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("objectbucket.io", "ObjectBucketClaim") => custom_view!(
             &["Phase", "Storage Class", "Bucket"],
             Plain(object_bucket_claim_cells)
+        ),
+        ("objectbucket.io", "ObjectBucket") => custom_view!(
+            &[
+                "Phase",
+                "Storage Class",
+                "Bucket",
+                "Claim",
+                "Reclaim Policy"
+            ],
+            Plain(object_bucket_cells)
         ),
         ("postgresql.cnpg.io", "Cluster") => custom_view!(
             &["Instances", "Ready", "Primary", "Phase", "Image"],

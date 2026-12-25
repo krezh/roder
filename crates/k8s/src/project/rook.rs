@@ -42,6 +42,26 @@ pub(crate) fn object_bucket_claim_cells(data: &Value) -> (Vec<String>, RowStatus
     (vec![phase, storage_class, bucket], status)
 }
 
+pub(crate) fn object_bucket_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let text = |path: &[&str]| str_at(data, path).unwrap_or_default();
+    let phase = text(&["status", "phase"]);
+    let claim = match text(&["spec", "claimRef", "name"]) {
+        name if name.is_empty() => name,
+        name => format!("{}/{name}", text(&["spec", "claimRef", "namespace"])),
+    };
+    let status = phase_status(&phase);
+    (
+        vec![
+            phase,
+            text(&["spec", "storageClassName"]),
+            text(&["spec", "endpoint", "bucketName"]),
+            claim,
+            text(&["spec", "reclaimPolicy"]),
+        ],
+        status,
+    )
+}
+
 fn phase_status(phase: &str) -> RowStatus {
     match phase.to_ascii_lowercase().as_str() {
         "ready" | "created" | "connected" | "bound" => RowStatus::Ok,
@@ -99,6 +119,32 @@ mod tests {
         let (cells, status) = object_bucket_claim_cells(&data);
 
         assert_eq!(cells, ["Bound", "rook-ceph-bucket", "reports"]);
+        assert_eq!(status, RowStatus::Ok);
+    }
+
+    #[test]
+    fn object_bucket_surfaces_its_claim() {
+        let data = json!({
+            "spec": {
+                "storageClassName": "rook-ceph-bucket",
+                "reclaimPolicy": "Delete",
+                "endpoint": {"bucketName": "reports"},
+                "claimRef": {"namespace": "default", "name": "reports-claim"}
+            },
+            "status": {"phase": "Bound"}
+        });
+        let (cells, status) = object_bucket_cells(&data);
+
+        assert_eq!(
+            cells,
+            [
+                "Bound",
+                "rook-ceph-bucket",
+                "reports",
+                "default/reports-claim",
+                "Delete"
+            ]
+        );
         assert_eq!(status, RowStatus::Ok);
     }
 }

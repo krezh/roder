@@ -20,6 +20,34 @@ const STANDARD_TARGET_LABELS: &[(&str, &str, &str)] = &[
     ("job_name", "batch", "Job"),
 ];
 
+/// API groups whose metrics identify an object with `kind` and `name` labels.
+const KIND_LABEL_GROUPS: &[&str] = &[
+    "fluxcd.io",
+    "cert-manager.io",
+    "external-secrets.io",
+    "cnpg.io",
+    "ceph.rook.io",
+    "kopiur.home-operations.com",
+];
+
+/// Alerts on metrics that only carry a `name`: the alert's own name tells the
+/// kind. The first matching prefix wins.
+const ALERT_NAME_KINDS: &[(&str, &str, &str)] = &[
+    ("CertManagerCert", "cert-manager.io", "Certificate"),
+    ("ExternalSecret", "external-secrets.io", "ExternalSecret"),
+    (
+        "ClusterExternalSecret",
+        "external-secrets.io",
+        "ClusterExternalSecret",
+    ),
+    ("SecretStore", "external-secrets.io", "SecretStore"),
+    (
+        "ClusterSecretStore",
+        "external-secrets.io",
+        "ClusterSecretStore",
+    ),
+];
+
 #[derive(Clone)]
 struct RuleDefinition {
     alert_name: String,
@@ -37,6 +65,12 @@ impl Backend {
         }
         if alerts.is_empty() {
             return;
+        }
+        if alerts.iter().any(is_ceph_alert) {
+            let clusters = self.ceph_cluster_targets(&kinds).await;
+            for alert in alerts.iter_mut() {
+                alert.targets.extend(ceph_cluster_target(alert, &clusters));
+            }
         }
 
         let Some(rule_kind) = kinds
@@ -68,6 +102,41 @@ impl Backend {
         let definitions = rule_definitions(&objects, rule_kind);
         for alert in alerts {
             alert.defining_rules = matching_rule_targets(alert, &definitions);
+        }
+    }
+
+    async fn ceph_cluster_targets(&self, kinds: &[ResourceKind]) -> Vec<AlertResourceTarget> {
+        let Some(kind) = kinds
+            .iter()
+            .find(|kind| kind.group == "ceph.rook.io" && kind.kind == "CephCluster")
+        else {
+            return Vec::new();
+        };
+        let Ok(api) = self.dyn_api(&kind.key, None) else {
+            return Vec::new();
+        };
+        let params = ListParams::default();
+        match tokio::time::timeout(RULE_LOOKUP_TIMEOUT, api.list(&params)).await {
+            Ok(Ok(clusters)) => clusters
+                .items
+                .into_iter()
+                .filter_map(|cluster| {
+                    Some(AlertResourceTarget {
+                        key: kind.key.clone(),
+                        kind: kind.kind.clone(),
+                        namespace: cluster.metadata.namespace,
+                        name: cluster.metadata.name?,
+                    })
+                })
+                .collect(),
+            Ok(Err(error)) => {
+                tracing::debug!("alerts: cannot list CephClusters: {error}");
+                Vec::new()
+            }
+            Err(_) => {
+                tracing::debug!("alerts: CephCluster lookup timed out");
+                Vec::new()
+            }
         }
     }
 }
@@ -110,7 +179,95 @@ fn resolve_targets(
         }
     }
 
+    targets.extend(operator_target(labels, kinds));
+
     targets.into_iter().collect()
+}
+
+/// The operator-managed resource an alert is about, from the labels that Flux,
+/// cert-manager, External Secrets, CloudNativePG, Rook and Kopiur metrics carry.
+fn operator_target(
+    labels: &HashMap<String, String>,
+    kinds: &[ResourceKind],
+) -> Option<AlertResourceTarget> {
+    // `namespace` is the exporter's own when Prometheus had to rename the
+    // metric's label to `exported_namespace`.
+    let namespace = nonempty_label(labels, "exported_namespace")
+        .or_else(|| nonempty_label(labels, "namespace"));
+    let target = |resource: &ResourceKind, name: &str| {
+        let namespace = match resource.namespaced {
+            true => Some(namespace?.to_string()),
+            false => None,
+        };
+        Some(AlertResourceTarget {
+            key: resource.key.clone(),
+            kind: resource.kind.clone(),
+            namespace,
+            name: name.to_string(),
+        })
+    };
+    let find = |group: &str, kind: &str| {
+        kinds
+            .iter()
+            .find(|resource| resource.group == group && resource.kind == kind)
+    };
+    let alert_name = nonempty_label(labels, "alertname").unwrap_or_default();
+
+    if let Some(name) = nonempty_label(labels, "name") {
+        if let Some(kind) = nonempty_label(labels, "kind") {
+            let resource = kinds.iter().find(|resource| {
+                resource.kind == kind
+                    && KIND_LABEL_GROUPS.iter().any(|suffix| {
+                        resource.group == *suffix
+                            || resource
+                                .group
+                                .strip_suffix(suffix)
+                                .is_some_and(|prefix| prefix.ends_with('.'))
+                    })
+            });
+            return resource.and_then(|resource| target(resource, name));
+        }
+        if let Some((_, group, kind)) = ALERT_NAME_KINDS
+            .iter()
+            .find(|(prefix, _, _)| alert_name.starts_with(prefix))
+        {
+            return find(group, kind).and_then(|resource| target(resource, name));
+        }
+    }
+
+    // `cluster` often names the Kubernetes cluster, so only trust it when the
+    // alert or scrape job shows that it is a CloudNativePG one.
+    let cluster = nonempty_label(labels, "cluster")?;
+    let scrape_job = format!("{}/{cluster}", namespace?);
+    if alert_name.starts_with("CNPG") || nonempty_label(labels, "job") == Some(&scrape_job) {
+        return find("postgresql.cnpg.io", "Cluster")
+            .and_then(|resource| target(resource, cluster));
+    }
+    None
+}
+
+/// Ceph alerts name the cluster's namespace, not the CephCluster in it.
+fn ceph_cluster_target(
+    alert: &FiringAlert,
+    clusters: &[AlertResourceTarget],
+) -> Option<AlertResourceTarget> {
+    if !is_ceph_alert(alert) {
+        return None;
+    }
+    let namespace = nonempty_label(&alert.labels, "namespace")
+        .or_else(|| nonempty_label(&alert.labels, "cluster"));
+    match (namespace, clusters) {
+        (Some(namespace), _) => clusters
+            .iter()
+            .find(|cluster| cluster.namespace.as_deref() == Some(namespace))
+            .cloned(),
+        (None, [only]) => Some(only.clone()),
+        (None, _) => None,
+    }
+}
+
+fn is_ceph_alert(alert: &FiringAlert) -> bool {
+    alert.name.starts_with("Ceph")
 }
 
 fn nonempty_label<'a>(labels: &'a HashMap<String, String>, name: &str) -> Option<&'a str> {
@@ -352,6 +509,140 @@ mod tests {
         assert!(targets.iter().any(|target| {
             target.name == "sample" && target.key == "example.io/v1alpha1/Widget"
         }));
+    }
+
+    #[test]
+    fn resolves_operator_metric_labels() {
+        let kinds = vec![
+            kind("", "v1", "Pod", true),
+            kind("cert-manager.io", "v1", "Certificate", true),
+            kind("helm.toolkit.fluxcd.io", "v2", "HelmRelease", true),
+            kind("external-secrets.io", "v1", "ExternalSecret", true),
+            kind("postgresql.cnpg.io", "v1", "Cluster", true),
+            kind(
+                "kopiur.home-operations.com",
+                "v1alpha1",
+                "ClusterRepository",
+                false,
+            ),
+            kind("example.io", "v1", "Widget", true),
+        ];
+        let resolve = |labels: &[(&str, &str)]| {
+            let labels = labels
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect();
+            resolve_targets(&labels, &kinds)
+                .into_iter()
+                .map(|target| {
+                    format!(
+                        "{} {}/{}",
+                        target.kind,
+                        target.namespace.unwrap_or_default(),
+                        target.name
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let cases: &[(&[(&str, &str)], &[&str])] = &[
+            (
+                &[
+                    ("alertname", "CertManagerCertNotReady"),
+                    ("name", "web"),
+                    ("exported_namespace", "apps"),
+                    ("namespace", "cert-manager"),
+                ],
+                &["Certificate apps/web"],
+            ),
+            (
+                &[
+                    ("alertname", "FluxResourceNotReady"),
+                    ("kind", "HelmRelease"),
+                    ("name", "podinfo"),
+                    ("exported_namespace", "apps"),
+                    ("namespace", "flux-system"),
+                ],
+                &["HelmRelease apps/podinfo"],
+            ),
+            (
+                &[
+                    ("alertname", "ExternalSecretSyncError"),
+                    ("name", "db"),
+                    ("namespace", "apps"),
+                ],
+                &["ExternalSecret apps/db"],
+            ),
+            (
+                &[
+                    ("alertname", "PostgresDown"),
+                    ("cluster", "postgres"),
+                    ("namespace", "databases"),
+                    ("job", "databases/postgres"),
+                ],
+                &["Cluster databases/postgres"],
+            ),
+            (
+                &[
+                    ("alertname", "KopiurRepositoryNotReady"),
+                    ("kind", "ClusterRepository"),
+                    ("name", "tank"),
+                ],
+                &["ClusterRepository /tank"],
+            ),
+            // A Kubernetes cluster label, an unrelated kind and a bare name
+            // must not produce a link.
+            (
+                &[
+                    ("alertname", "KubeApiDown"),
+                    ("cluster", "production"),
+                    ("namespace", "default"),
+                    ("job", "apiserver"),
+                ],
+                &[],
+            ),
+            (
+                &[("kind", "Widget"), ("name", "a"), ("namespace", "b")],
+                &[],
+            ),
+            (&[("alertname", "Other"), ("name", "a")], &[]),
+        ];
+        for (labels, expected) in cases {
+            assert_eq!(resolve(labels), *expected, "{labels:?}");
+        }
+    }
+
+    #[test]
+    fn ceph_alerts_link_to_the_cluster_in_their_namespace() {
+        let cluster = |namespace: &str| AlertResourceTarget {
+            key: "ceph.rook.io/v1/CephCluster".into(),
+            kind: "CephCluster".into(),
+            namespace: Some(namespace.into()),
+            name: format!("{namespace}-main"),
+        };
+        let clusters = [cluster("rook-ceph"), cluster("rook-two")];
+        let ceph = |label: &str, value: &str| {
+            alert(
+                "CephOSDDown",
+                HashMap::from([(label.to_string(), value.to_string())]),
+            )
+        };
+        let name = |alert: &FiringAlert, clusters: &[AlertResourceTarget]| {
+            ceph_cluster_target(alert, clusters).map(|target| target.name)
+        };
+        assert_eq!(
+            name(&ceph("cluster", "rook-two"), &clusters).as_deref(),
+            Some("rook-two-main")
+        );
+        assert_eq!(name(&ceph("severity", "critical"), &clusters), None);
+        assert_eq!(
+            name(&ceph("severity", "critical"), &clusters[..1]).as_deref(),
+            Some("rook-ceph-main")
+        );
+        assert_eq!(
+            name(&alert("PodDown", HashMap::new()), &clusters[..1]),
+            None
+        );
     }
 
     #[test]

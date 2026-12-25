@@ -1842,6 +1842,64 @@ mod tests {
     }
 
     #[test]
+    fn tuppr_upgrades_keep_server_columns_and_follow_ready() {
+        let group = "tuppr.home-operations.com";
+        let talos = [
+            ("Name", 0),
+            ("Phase", 0),
+            ("Ready", 0),
+            ("Reason", 0),
+            ("Current Node", 0),
+            ("Completed", 1),
+            ("Failed", 1),
+            ("Age", 0),
+        ];
+        let kubernetes = [
+            ("Name", 0),
+            ("Phase", 0),
+            ("Ready", 0),
+            ("Reason", 0),
+            ("Current", 0),
+            ("Target", 0),
+            ("Retries", 1),
+            ("Age", 0),
+        ];
+        let layout = |kind: &str, server: &[(&str, i32)]| {
+            let definitions = server
+                .iter()
+                .map(|(name, priority)| column(name, *priority))
+                .collect::<Vec<_>>();
+            table_layout(group, kind, false, &definitions).columns
+        };
+        assert_eq!(
+            layout("TalosUpgrade", &talos),
+            ["Name", "Phase", "Ready", "Reason", "Current Node", "Age"]
+        );
+        assert_eq!(
+            layout("KubernetesUpgrade", &kubernetes),
+            ["Name", "Phase", "Ready", "Reason", "Current", "Target", "Age"]
+        );
+
+        let upgrade = |progressing: &str, ready: &str| {
+            json!({"status": {"phase": "Completed", "conditions": [
+                {"type": "Progressing", "status": progressing},
+                {"type": "Ready", "status": ready}
+            ]}})
+        };
+        for kind in ["TalosUpgrade", "KubernetesUpgrade"] {
+            for (progressing, ready, expected) in [
+                ("False", "True", RowStatus::Ok),
+                ("True", "False", RowStatus::Pending),
+                ("False", "False", RowStatus::Error),
+            ] {
+                let data = upgrade(progressing, ready);
+                let (_, _, status) = enhancement_values(group, kind, &data, false, None, None);
+                assert_eq!(status, expected, "{kind} {data}");
+            }
+        }
+    }
+
+    #[test]
     fn kopiur_layouts_replace_overlapping_server_columns() {
         let group = "kopiur.home-operations.com";
         let columns = |kind: &str, server: &[(&str, i32)]| {

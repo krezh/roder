@@ -67,6 +67,8 @@ pub(crate) fn operator_summary(object: &Value) -> Option<OperatorSummary> {
         ("ceph.rook.io", "CephBlockPool") => Some(ceph_block_pool(object)),
         ("ceph.rook.io", "CephFilesystem") => Some(ceph_filesystem(object)),
         ("ceph.rook.io", "CephObjectStore") => Some(ceph_object_store(object)),
+        ("kopiur.home-operations.com", "SnapshotPolicy") => Some(kopiur_policy(object)),
+        ("kopiur.home-operations.com", "Snapshot") => Some(kopiur_snapshot(object)),
         _ => None,
     }
 }
@@ -201,7 +203,8 @@ fn ceph_daemons(object: &Value, daemon: &str) -> Option<(u64, usize)> {
 
 fn phase_class(phase: &str) -> &'static str {
     match phase.to_ascii_lowercase().as_str() {
-        "ready" | "connected" | "created" | "succeeded" | "completed" | "populated" => "ok",
+        "ready" | "connected" | "created" | "succeeded" | "completed" | "populated"
+        | "discovered" => "ok",
         "failed" | "failure" | "error" => "error",
         "degraded" => "warning",
         _ => "pending",
@@ -391,6 +394,178 @@ fn pool_quota(pool: &Value) -> String {
     }
 }
 
+/// The status, reason and message of a condition, if it is reported.
+fn condition(object: &Value, type_: &str) -> Option<(String, String, String)> {
+    object
+        .pointer("/status/conditions")?
+        .as_array()?
+        .iter()
+        .find(|condition| condition.get("type").and_then(Value::as_str) == Some(type_))
+        .map(|condition| {
+            (
+                text(condition, &["status"]),
+                text(condition, &["reason"]),
+                text(condition, &["message"]),
+            )
+        })
+}
+
+fn kopiur_repository(reference: Option<&Value>) -> Option<Stat> {
+    let reference = reference?;
+    let name = json_str(reference, &["name"])?;
+    Some(Stat::new("Repository", name).note(text(reference, &["kind"])))
+}
+
+fn kopiur_policy(object: &Value) -> OperatorSummary {
+    let suspended = object.pointer("/spec/suspend").and_then(Value::as_bool) == Some(true);
+    let mut reasons = Vec::new();
+    let mut failing = |type_: &str| match condition(object, type_) {
+        Some((status, _, message)) if status == "False" => {
+            if !message.is_empty() {
+                reasons.push(message);
+            }
+            true
+        }
+        _ => false,
+    };
+    let not_ready = failing("Ready");
+    let last_failed = failing("LastRunSucceeded");
+    let (state, state_class) = if not_ready {
+        ("Not ready", "error")
+    } else if last_failed {
+        ("Last run failed", "error")
+    } else if suspended {
+        ("Suspended", "warning")
+    } else if condition(object, "Ready").is_none() {
+        ("Not reported", "pending")
+    } else {
+        ("Active", "ok")
+    };
+
+    let mut stats = Vec::new();
+    let repositories = object
+        .pointer("/spec/repositories")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .chain(object.pointer("/spec/repository"));
+    stats.extend(repositories.filter_map(|reference| kopiur_repository(Some(reference))));
+    stats.push(Stat::at(
+        "Last snapshot",
+        json_str(object, &["status", "lastSuccessfulSnapshot"]),
+    ));
+    if let Some(verified) = json_str(object, &["status", "lastVerified"]) {
+        stats.push(Stat::at("Last verified", Some(verified)));
+    }
+    stats.push(
+        Stat::new(
+            "Kept snapshots",
+            text(object, &["status", "retention", "activeSnapshotCount"]),
+        )
+        .note(retention_rules(object)),
+    );
+    let sources = object
+        .pointer("/status/resolved/sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|source| json_str(source, &["pvc"]))
+        .collect::<Vec<_>>();
+    if !sources.is_empty() {
+        stats.push(Stat::new("Backs up", sources.join(", ")));
+    }
+
+    OperatorSummary {
+        title: "Backup policy",
+        state: state.into(),
+        state_class,
+        reasons,
+        stats,
+        covered: &[
+            "lastSuccessfulSnapshot",
+            "lastVerified",
+            "repositorySummary",
+        ],
+    }
+}
+
+/// `spec.retention` in words, such as "24 hourly, 7 daily".
+fn retention_rules(object: &Value) -> String {
+    [
+        ("keepLatest", "latest"),
+        ("keepHourly", "hourly"),
+        ("keepDaily", "daily"),
+        ("keepWeekly", "weekly"),
+        ("keepMonthly", "monthly"),
+        ("keepAnnual", "annual"),
+    ]
+    .into_iter()
+    .filter_map(|(key, label)| {
+        number(object, &format!("/spec/retention/{key}"))
+            .filter(|count| *count > 0)
+            .map(|count| format!("{count} {label}"))
+    })
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn kopiur_snapshot(object: &Value) -> OperatorSummary {
+    let phase = text(object, &["status", "phase"]);
+    let mut stats = Vec::new();
+    if let Some(policy) = json_str(object, &["spec", "policyRef", "name"]) {
+        stats.push(Stat::new("Policy", policy).note(text(object, &["status", "origin"])));
+    }
+    stats.extend(kopiur_repository(
+        object.pointer("/status/resolved/repository"),
+    ));
+    if let Some(size) = number(object, "/status/stats/sizeBytes") {
+        let new = number(object, "/status/stats/bytesNew");
+        stats.push(
+            Stat::new("Size", format_bytes(size)).note(
+                new.map(|bytes| format!("{} new", format_bytes(bytes)))
+                    .unwrap_or_default(),
+            ),
+        );
+    }
+    let files = [
+        ("filesNew", "new"),
+        ("filesModified", "changed"),
+        ("filesUnchanged", "unchanged"),
+        ("filesFailed", "failed"),
+    ]
+    .into_iter()
+    .filter_map(|(key, label)| {
+        number(object, &format!("/status/stats/{key}")).map(|count| format!("{count} {label}"))
+    })
+    .collect::<Vec<_>>();
+    if let Some((first, rest)) = files.split_first() {
+        stats.push(Stat::new("Files", first).note(rest.join(", ")));
+    }
+    if let Some(ended) = json_str(object, &["status", "timing", "endTime"]) {
+        let duration = number(object, "/status/timing/durationSeconds")
+            .map(|seconds| format!("Took {}", roder_core::format_age_secs(seconds)));
+        stats.push(Stat::at("Finished", Some(ended)).note(duration.unwrap_or_default()));
+    }
+    if let Some(id) = json_str(object, &["status", "snapshot", "kopiaSnapshotID"]) {
+        stats.push(Stat::new("Kopia snapshot", id));
+    }
+
+    OperatorSummary {
+        title: "Snapshot",
+        state_class: phase_class(&phase),
+        state: or_unreported(phase),
+        reasons: kopiur_failure(object),
+        stats,
+        covered: &["phase", "origin"],
+    }
+}
+
+fn kopiur_failure(object: &Value) -> Vec<String> {
+    json_str(object, &["status", "failure", "message"])
+        .into_iter()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +629,84 @@ mod tests {
         assert_eq!(stat(&summary, "Redundancy").value, "Erasure coded 2+1");
         assert_eq!(stat(&summary, "Quota").value, "10Gi, 5 objects");
         assert_eq!(stat(&summary, "Mirroring").value, "WARNING");
+    }
+
+    fn kopiur(kind: &str, spec: Value, status: Value) -> OperatorSummary {
+        operator_summary(&json!({
+            "apiVersion": "kopiur.home-operations.com/v1alpha1",
+            "kind": kind,
+            "spec": spec,
+            "status": status
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn kopiur_policy_leads_with_its_worst_condition() {
+        let policy = |suspend: bool, ready: &str, last: &str| {
+            kopiur(
+                "SnapshotPolicy",
+                json!({
+                    "suspend": suspend,
+                    "repository": {"kind": "ClusterRepository", "name": "tank"},
+                    "retention": {"keepHourly": 24, "keepDaily": 7}
+                }),
+                json!({
+                    "conditions": [
+                        {"type": "Ready", "status": ready, "message": "reconciled"},
+                        {"type": "LastRunSucceeded", "status": last, "message": "run"}
+                    ],
+                    "retention": {"activeSnapshotCount": 31},
+                    "resolved": {"sources": [{"pvc": "media/config"}]}
+                }),
+            )
+        };
+        let healthy = policy(false, "True", "True");
+        assert_eq!(
+            (healthy.state.as_str(), healthy.state_class),
+            ("Active", "ok")
+        );
+        assert_eq!(stat(&healthy, "Repository").value, "tank");
+        assert_eq!(stat(&healthy, "Kept snapshots").value, "31");
+        assert_eq!(stat(&healthy, "Kept snapshots").note, "24 hourly, 7 daily");
+        assert_eq!(stat(&healthy, "Backs up").value, "media/config");
+
+        assert_eq!(policy(true, "True", "True").state, "Suspended");
+        let failed = policy(true, "True", "False");
+        assert_eq!(failed.state, "Last run failed");
+        assert_eq!(failed.reasons, ["run"]);
+        assert_eq!(policy(false, "False", "True").state, "Not ready");
+    }
+
+    #[test]
+    fn kopiur_snapshot_shows_size_files_and_failure() {
+        let snapshot = kopiur(
+            "Snapshot",
+            json!({"policyRef": {"name": "media"}}),
+            json!({
+                "phase": "Succeeded",
+                "origin": "scheduled",
+                "stats": {"sizeBytes": 1_048_576, "filesNew": 3, "filesFailed": 1},
+                "timing": {"endTime": "2026-12-25T01:41:01Z", "durationSeconds": 90}
+            }),
+        );
+        assert_eq!(snapshot.state_class, "ok");
+        assert_eq!(stat(&snapshot, "Policy").note, "scheduled");
+        assert_eq!(stat(&snapshot, "Size").value, "1.0 MiB");
+        assert_eq!(stat(&snapshot, "Files").value, "3 new");
+        assert_eq!(stat(&snapshot, "Files").note, "1 failed");
+        assert_eq!(
+            stat(&snapshot, "Finished").timestamp.as_deref(),
+            Some("2026-12-25T01:41:01Z")
+        );
+
+        let failed = kopiur(
+            "Snapshot",
+            json!({}),
+            json!({"phase": "Failed", "failure": {"message": "repository locked"}}),
+        );
+        assert_eq!(failed.state_class, "error");
+        assert_eq!(failed.reasons, ["repository locked"]);
     }
 
     #[test]

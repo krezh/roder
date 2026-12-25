@@ -281,6 +281,8 @@ pub(crate) fn ContextMenu() -> impl IntoView {
             let resume    = bulk_act!("flux-resume");
             let refresh   = bulk_act!("eso-refresh");
             let trigger   = bulk_act!("cronjob-trigger");
+            let cronjob_suspend = bulk_act!("cronjob-suspend");
+            let cronjob_resume = bulk_act!("cronjob-resume");
             let rerun     = bulk_act!("job-rerun");
             let snapshot_now = bulk_act!("kopiur-snapshot-now");
             let cnpg_suspend = bulk_act!("cnpg-suspend");
@@ -442,7 +444,8 @@ pub(crate) fn ContextMenu() -> impl IntoView {
             let node_item = actions.supports(ResourceMenuAction::GoToNode).then(|| m.node.clone()).flatten();
             let operate_actions = [
                 ResourceMenuAction::Restart, ResourceMenuAction::Scale,
-                ResourceMenuAction::CronJobTrigger, ResourceMenuAction::JobRerun,
+                ResourceMenuAction::CronJobTrigger, ResourceMenuAction::CronJobSuspend,
+                ResourceMenuAction::CronJobResume, ResourceMenuAction::JobRerun,
                 ResourceMenuAction::KopiurSnapshotNow, ResourceMenuAction::FluxReconcile,
                 ResourceMenuAction::CnpgBackup, ResourceMenuAction::CnpgSuspend,
                 ResourceMenuAction::CnpgResume,
@@ -637,6 +640,8 @@ pub(crate) fn ContextMenu() -> impl IntoView {
                         }
                     })}
                     {actions.supports(ResourceMenuAction::CronJobTrigger).then(|| view! { <button class="ctx-item" role="menuitem" on:click=trigger>"Trigger job"</button> })}
+                    {actions.supports(ResourceMenuAction::CronJobSuspend).then(|| view! { <button class="ctx-item" role="menuitem" on:click=cronjob_suspend>"Suspend schedule"</button> })}
+                    {actions.supports(ResourceMenuAction::CronJobResume).then(|| view! { <button class="ctx-item" role="menuitem" on:click=cronjob_resume>"Resume schedule"</button> })}
                     {actions.supports(ResourceMenuAction::JobRerun).then(|| view! { <button class="ctx-item" role="menuitem" on:click=rerun>"Re-run job"</button> })}
                     {actions.supports(ResourceMenuAction::KopiurSnapshotNow).then(|| view! { <button class="ctx-item" role="menuitem" on:click=snapshot_now>"Snapshot now"</button> })}
                     {actions.supports(ResourceMenuAction::CnpgBackup).then(|| view! { <button class="ctx-item" role="menuitem" on:click=create_cnpg_backup>"Create backup..."</button> })}

@@ -145,6 +145,7 @@ impl Backend {
             | ResourceAction::FluxForce
             | ResourceAction::FluxReset
             | ResourceAction::ExternalSecretsRefresh
+            | ResourceAction::CronJobSuspend
             | ResourceAction::CnpgSuspend => target("patch").await,
             ResourceAction::Drain => {
                 let pods = ResourceKind::make_key("", "v1", "Pod");

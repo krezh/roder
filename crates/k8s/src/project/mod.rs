@@ -614,6 +614,7 @@ pub(crate) fn resource_suspended(group: &str, kind: &str, data: &Value) -> bool 
 fn row_suspended(group: &str, kind: &str, data: &Value) -> bool {
     (group.ends_with("fluxcd.io")
         || group == "kopiur.home-operations.com"
+        || (group == "batch" && kind == "CronJob")
         || (group == "postgresql.cnpg.io" && kind == "ScheduledBackup"))
         && resource_suspended(group, kind, data)
 }
@@ -1858,6 +1859,16 @@ mod tests {
             "helm.toolkit.fluxcd.io",
             "HelmRelease",
             &json!({"metadata": {"deletionTimestamp": "2026-08-26T10:00:00Z"}})
+        ));
+        assert!(row_suspended(
+            "batch",
+            "CronJob",
+            &json!({"spec": {"suspend": true}})
+        ));
+        assert!(!row_suspended(
+            "batch",
+            "CronJob",
+            &json!({"spec": {"suspend": false}})
         ));
         assert!(row_suspended(
             "postgresql.cnpg.io",

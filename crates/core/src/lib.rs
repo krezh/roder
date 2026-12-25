@@ -146,6 +146,14 @@ mod tests {
         let schedule = capabilities("postgresql.cnpg.io", "v1", "ScheduledBackup");
         assert!(schedule.supports(ResourceAction::CnpgSuspend));
         assert!(!schedule.supports(ResourceAction::CnpgBackup));
+
+        let cronjob = capabilities("batch", "v1", "CronJob");
+        assert!(cronjob.supports(ResourceAction::CronJobSuspend));
+        assert!(!capabilities("batch", "v1", "Job").supports(ResourceAction::CronJobSuspend));
+        assert_eq!(
+            ResourceAction::from_api_name("cronjob-resume"),
+            Some(ResourceAction::CronJobSuspend)
+        );
     }
 
     #[test]

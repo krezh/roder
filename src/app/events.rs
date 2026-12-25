@@ -38,6 +38,8 @@ fn action_label(action: &str) -> &str {
         "eso-refresh" => "Refreshed",
         "certificate-renew" => "Renewal requested for",
         "cronjob-trigger" => "Triggered",
+        "cronjob-suspend" => "Suspended",
+        "cronjob-resume" => "Resumed",
         "job-rerun" => "Re-ran",
         "kopiur-snapshot-now" => "Snapshot triggered",
         "cnpg-backup" => "Backup requested for",

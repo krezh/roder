@@ -113,6 +113,12 @@ pub(crate) fn MobileBulkBar(
                 })}
                 {bulk_cronjob.then(|| view! {
                     <button class="act" disabled=move || !allowed(ResourceAction::CronJobTrigger) on:click=move |_| do_bulk("cronjob-trigger")>{move || label(ResourceAction::CronJobTrigger, "Trigger")}</button>
+                    {move || (suspend_state.and_then(|signal| signal.get()) != Some(true)).then(|| view! {
+                        <button class="act" disabled=move || !allowed(ResourceAction::CronJobSuspend) on:click=move |_| do_bulk("cronjob-suspend")>{move || label(ResourceAction::CronJobSuspend, "Suspend")}</button>
+                    })}
+                    {move || (suspend_state.and_then(|signal| signal.get()) != Some(false)).then(|| view! {
+                        <button class="act" disabled=move || !allowed(ResourceAction::CronJobSuspend) on:click=move |_| do_bulk("cronjob-resume")>{move || label(ResourceAction::CronJobSuspend, "Resume")}</button>
+                    })}
                 })}
                 {bulk_kopiur.then(|| view! {
                     <button class="act" disabled=move || !allowed(ResourceAction::KopiurSnapshotNow) on:click=move |_| do_bulk("kopiur-snapshot-now")>{move || label(ResourceAction::KopiurSnapshotNow, "Snapshot now")}</button>

@@ -165,6 +165,8 @@ impl ResourceDetailController {
                         "flux-suspend"
                             | "flux-resume"
                             | "certificate-renew"
+                            | "cronjob-suspend"
+                            | "cronjob-resume"
                             | "cnpg-suspend"
                             | "cnpg-resume"
                     ) {

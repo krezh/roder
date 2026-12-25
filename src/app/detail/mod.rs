@@ -256,6 +256,14 @@ pub(crate) fn RowDetail(
                     <Show when=move || allows(ResourceAction::CronJobTrigger) fallback=|| ()>
                         <button class="act" on:click=move |_| run("cronjob-trigger", serde_json::json!({}))>"Trigger"</button>
                     </Show>
+                    <Show when=move || allows(ResourceAction::CronJobSuspend) fallback=|| ()>
+                        <Show when=move || !is_suspended() fallback=|| ()>
+                            <button class="act" on:click=move |_| run("cronjob-suspend", serde_json::json!({}))>"Suspend"</button>
+                        </Show>
+                        <Show when=is_suspended fallback=|| ()>
+                            <button class="act" on:click=move |_| run("cronjob-resume", serde_json::json!({}))>"Resume"</button>
+                        </Show>
+                    </Show>
                 })}
                 {is_job.then(|| view! {
                     <Show when=move || allows(ResourceAction::JobRerun) && job_terminal() fallback=|| ()>

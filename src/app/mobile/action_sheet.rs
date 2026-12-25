@@ -145,6 +145,8 @@ pub(crate) fn MobileActionSheet() -> impl IntoView {
             let resume    = bulk_act!("flux-resume");
             let refresh   = bulk_act!("eso-refresh");
             let trigger   = bulk_act!("cronjob-trigger");
+            let cronjob_suspend = bulk_act!("cronjob-suspend");
+            let cronjob_resume = bulk_act!("cronjob-resume");
             let rerun     = bulk_act!("job-rerun");
             let snapshot_now = bulk_act!("kopiur-snapshot-now");
             let cnpg_suspend = bulk_act!("cnpg-suspend");
@@ -274,6 +276,8 @@ pub(crate) fn MobileActionSheet() -> impl IntoView {
                         }
                     })}
                     {actions.supports(ResourceMenuAction::CronJobTrigger).then(|| view! { <button class="sheet-item" on:click=trigger>"Trigger"</button> })}
+                    {actions.supports(ResourceMenuAction::CronJobSuspend).then(|| view! { <button class="sheet-item" on:click=cronjob_suspend>"Suspend schedule"</button> })}
+                    {actions.supports(ResourceMenuAction::CronJobResume).then(|| view! { <button class="sheet-item" on:click=cronjob_resume>"Resume schedule"</button> })}
                     {actions.supports(ResourceMenuAction::JobRerun).then(|| view! { <button class="sheet-item" on:click=rerun>"Re-run"</button> })}
                     {actions.supports(ResourceMenuAction::KopiurSnapshotNow).then(|| view! { <button class="sheet-item" on:click=snapshot_now>"Snapshot Now"</button> })}
                     {actions.supports(ResourceMenuAction::CnpgBackup).then(|| view! { <button class="sheet-item" on:click=create_cnpg_backup>"Create backup..."</button> })}

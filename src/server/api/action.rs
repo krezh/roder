@@ -266,6 +266,8 @@ pub async fn action(
             "eso-refresh" => b.eso_refresh(key, ns, name).await,
             "certificate-renew" => b.certificate_renew(key, ns, name).await,
             "cronjob-trigger" => b.cronjob_trigger(key, ns, name).await,
+            "cronjob-suspend" => b.cronjob_suspend(key, ns, name, true).await,
+            "cronjob-resume" => b.cronjob_suspend(key, ns, name, false).await,
             "job-rerun" => b.job_rerun(key, ns, name).await,
             "kopiur-snapshot-now" => b.kopiur_snapshot_now(key, ns, name).await,
             "cnpg-backup" => b.cnpg_backup(key, ns, name).await,
@@ -387,6 +389,11 @@ mod tests {
         assert!(validate_resource_action("cnpg-suspend", &schedule).is_ok());
         assert!(validate_resource_action("cnpg-resume", &schedule).is_ok());
         assert!(validate_resource_action("cnpg-resume", &cluster).is_err());
+
+        let cronjob = kind("batch/v1/CronJob", "batch", "v1", "CronJob");
+        assert!(validate_resource_action("cronjob-suspend", &cronjob).is_ok());
+        assert!(validate_resource_action("cronjob-resume", &cronjob).is_ok());
+        assert!(validate_resource_action("cronjob-suspend", &deployment).is_err());
     }
 
     #[test]

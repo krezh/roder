@@ -58,6 +58,8 @@ pub(crate) enum ResourceMenuAction {
     ExternalSecretsRefresh,
     CertificateRenew,
     CronJobTrigger,
+    CronJobSuspend,
+    CronJobResume,
     JobRerun,
     KopiurSnapshotNow,
     CnpgBackup,
@@ -74,7 +76,7 @@ pub(crate) enum ResourceMenuAction {
 }
 
 impl ResourceMenuAction {
-    const ALL: [Self; 34] = [
+    const ALL: [Self; 36] = [
         Self::OpenDetails,
         Self::Relationships,
         Self::Logs,
@@ -96,6 +98,8 @@ impl ResourceMenuAction {
         Self::ExternalSecretsRefresh,
         Self::CertificateRenew,
         Self::CronJobTrigger,
+        Self::CronJobSuspend,
+        Self::CronJobResume,
         Self::JobRerun,
         Self::KopiurSnapshotNow,
         Self::CnpgBackup,
@@ -239,6 +243,16 @@ impl ResourceActionModel {
             ResourceMenuAction::CronJobTrigger => {
                 available.supports(ResourceAction::CronJobTrigger)
                     && permitted(ResourceAction::CronJobTrigger)
+            }
+            ResourceMenuAction::CronJobSuspend => {
+                available.supports(ResourceAction::CronJobSuspend)
+                    && suspended != Some(true)
+                    && permitted(ResourceAction::CronJobSuspend)
+            }
+            ResourceMenuAction::CronJobResume => {
+                available.supports(ResourceAction::CronJobSuspend)
+                    && suspended != Some(false)
+                    && permitted(ResourceAction::CronJobSuspend)
             }
             ResourceMenuAction::JobRerun => jobs_terminal && permitted(ResourceAction::JobRerun),
             ResourceMenuAction::KopiurSnapshotNow => {
@@ -437,6 +451,54 @@ mod tests {
         );
 
         assert!(!model.supports(ResourceMenuAction::NodeShell));
+    }
+
+    #[test]
+    fn cronjob_suspend_and_resume_follow_the_schedule_state() {
+        let targets = [target("batch/v1/CronJob")];
+        for suspended in [false, true] {
+            let row = ResourceRow {
+                uid: "cronjob".into(),
+                namespace: Some("default".into()),
+                name: "example".into(),
+                created: None,
+                cells: vec![],
+                trends: vec![],
+                status: RowStatus::Ok,
+                suspended,
+                labels: Default::default(),
+            };
+            let uids = [row.uid.clone()];
+            let rows = HashMap::from([(row.uid.clone(), row)]);
+            for surface in [ActionSurface::Desktop, ActionSurface::Mobile] {
+                let model = ResourceActionModel::for_selection(
+                    surface,
+                    &targets,
+                    &uids,
+                    Some(&rows),
+                    None,
+                    false,
+                    |_| true,
+                );
+                assert_eq!(
+                    model.supports(ResourceMenuAction::CronJobSuspend),
+                    !suspended
+                );
+                assert_eq!(model.supports(ResourceMenuAction::CronJobResume), suspended);
+            }
+
+            let denied = ResourceActionModel::for_selection(
+                ActionSurface::Desktop,
+                &targets,
+                &uids,
+                Some(&rows),
+                None,
+                false,
+                |action| action != ResourceAction::CronJobSuspend,
+            );
+            assert!(!denied.supports(ResourceMenuAction::CronJobSuspend));
+            assert!(!denied.supports(ResourceMenuAction::CronJobResume));
+        }
     }
 
     #[test]

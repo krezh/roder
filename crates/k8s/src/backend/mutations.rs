@@ -191,6 +191,23 @@ impl Backend {
         Ok(())
     }
 
+    /// Suspend or resume a CronJob's schedule. Jobs that are already running are
+    /// left alone.
+    pub async fn cronjob_suspend(
+        &self,
+        key: &str,
+        ns: Option<&str>,
+        name: &str,
+        suspend: bool,
+    ) -> Result<(), K8sError> {
+        let kind = self.resource_kind(key)?;
+        if kind.group != "batch" || kind.kind != "CronJob" {
+            return Err(K8sError::Api("suspend requires a batch CronJob".into()));
+        }
+        self.merge_patch(key, ns, name, json!({ "spec": { "suspend": suspend } }))
+            .await
+    }
+
     pub async fn job_rerun(&self, key: &str, ns: Option<&str>, name: &str) -> Result<(), K8sError> {
         if key != "batch/v1/Job" {
             return Err(K8sError::Api("re-run requires a batch/v1 Job".into()));

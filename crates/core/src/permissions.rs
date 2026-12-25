@@ -44,7 +44,10 @@ impl ResourceCapabilities {
             bits |= bits_for(&[ResourceAction::JobRerun, ResourceAction::Logs]);
         }
         if group == "batch" && kind == "CronJob" {
-            bits |= bit(ResourceAction::CronJobTrigger);
+            bits |= bits_for(&[
+                ResourceAction::CronJobTrigger,
+                ResourceAction::CronJobSuspend,
+            ]);
         }
         if flux_reconcile_kind(group, kind) {
             bits |= bit(ResourceAction::FluxReconcile);

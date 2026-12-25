@@ -54,6 +54,7 @@ pub enum ResourceAction {
     ExternalSecretsRefresh,
     CertificateRenew,
     CronJobTrigger,
+    CronJobSuspend,
     JobRerun,
     KopiurSnapshotNow,
     CnpgBackup,
@@ -61,7 +62,7 @@ pub enum ResourceAction {
 }
 
 impl ResourceAction {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Delete,
         Self::Evict,
         Self::Scale,
@@ -80,6 +81,7 @@ impl ResourceAction {
         Self::ExternalSecretsRefresh,
         Self::CertificateRenew,
         Self::CronJobTrigger,
+        Self::CronJobSuspend,
         Self::JobRerun,
         Self::KopiurSnapshotNow,
         Self::CnpgBackup,
@@ -106,6 +108,7 @@ impl ResourceAction {
             Self::ExternalSecretsRefresh => "eso-refresh",
             Self::CertificateRenew => "certificate-renew",
             Self::CronJobTrigger => "cronjob-trigger",
+            Self::CronJobSuspend => "cronjob-suspend",
             Self::JobRerun => "job-rerun",
             Self::KopiurSnapshotNow => "kopiur-snapshot-now",
             Self::CnpgBackup => "cnpg-backup",
@@ -129,6 +132,7 @@ impl ResourceAction {
             "eso-refresh" => Self::ExternalSecretsRefresh,
             "certificate-renew" => Self::CertificateRenew,
             "cronjob-trigger" => Self::CronJobTrigger,
+            "cronjob-suspend" | "cronjob-resume" => Self::CronJobSuspend,
             "job-rerun" => Self::JobRerun,
             "kopiur-snapshot-now" => Self::KopiurSnapshotNow,
             "cnpg-backup" => Self::CnpgBackup,

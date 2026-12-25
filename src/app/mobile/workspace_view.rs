@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use leptos::prelude::*;
 use roder_core::{ResourceAction, ResourceKind, RowStatus, WatchEvent};
 
+use crate::app::columns::summary_columns;
 use crate::app::controllers::detail::selection_permissions_resource;
 use crate::app::events::{make_bulk_open_logs, make_do_bulk, make_do_delete, RowMap};
 use crate::app::hooks::{use_table_state, Coalescer};
@@ -228,6 +229,7 @@ fn MobilePane(kind: ResourceKind, rows: RowMap, columns: RwSignal<Vec<String>>) 
     });
 
     let is_pod_kind = kind.group.is_empty() && kind.kind == "Pod";
+    let preferred = summary_columns(&kind.group, &kind.kind);
     let kk = KindKind::new(&kind.group, &kind.version, &kind.kind);
     let bulk_workload = kk.supports(ResourceAction::Restart);
     let bulk_job = kk.supports(ResourceAction::JobRerun);
@@ -321,7 +323,7 @@ fn MobilePane(kind: ResourceKind, rows: RowMap, columns: RwSignal<Vec<String>>) 
                         let r = row.get()?;
                         let cols = columns.get();
                         tick.get();
-                        Some(CardFields::from_row(&r, &cols, None))
+                        Some(CardFields::from_row(&r, &cols, preferred, None))
                     });
                     view! {
                         <MobileRowCard

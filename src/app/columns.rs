@@ -63,6 +63,51 @@ pub(crate) fn column_kind(column: &str) -> ColumnKind {
     }
 }
 
+/// The two columns that say most about a kind, for the mobile card. Kinds not
+/// listed here, and columns a table doesn't have, fall back to the generic
+/// choice in `table_logic::surfaced_cells`.
+pub(crate) fn summary_columns(group: &str, kind: &str) -> &'static [&'static str] {
+    match (group, kind) {
+        ("", "Pod") => &["Status", "Restarts"],
+        ("", "Node") => &["Status", "Version"],
+        ("", "Service") => &["Type", "Port(s)"],
+        ("", "PersistentVolumeClaim") => &["Status", "Capacity"],
+        ("", "PersistentVolume") => &["Status", "Claim"],
+        ("", "Event") => &["Reason", "Object"],
+        ("apps", "Deployment" | "DaemonSet") => &["Ready", "Available"],
+        ("batch", "Job") => &["Status", "Completions"],
+        ("batch", "CronJob") => &["Status", "Last Schedule"],
+        ("networking.k8s.io", "Ingress") => &["Hosts", "Address"],
+        ("autoscaling", "HorizontalPodAutoscaler") => &["Targets", "Replicas"],
+        ("cert-manager.io", "Certificate") => &["Ready", "Expires"],
+        ("external-secrets.io", "ExternalSecret") => &["Status", "Last Sync"],
+        ("ceph.rook.io", "CephCluster") => &["Health", "Phase"],
+        ("objectbucket.io", _) => &["Phase", "Bucket"],
+        ("postgresql.cnpg.io", "Cluster") => &["Phase", "Ready"],
+        ("postgresql.cnpg.io", "Backup") => &["Phase", "Cluster"],
+        ("postgresql.cnpg.io", "ScheduledBackup") => &["Last Schedule", "Next Schedule"],
+        ("postgresql.cnpg.io", "FailoverQuorum") => &["Primary", "Standbys"],
+        ("barmancloud.cnpg.io", "ObjectStore") => &["Last Backup", "First Recoverable"],
+        ("kopiur.home-operations.com", "SnapshotPolicy") => &["Status", "Last Snapshot"],
+        ("kopiur.home-operations.com", "SnapshotSchedule") => &["Status", "Next Schedule"],
+        ("kopiur.home-operations.com", "Snapshot") => &["Phase", "Completed"],
+        ("kopiur.home-operations.com", "Repository" | "ClusterRepository") => {
+            &["Status", "Snapshots"]
+        }
+        ("kopiur.home-operations.com", "Restore") => &["Status", "Target"],
+        ("tuppr.home-operations.com", "TalosUpgrade") => &["Phase", "Current Node"],
+        ("tuppr.home-operations.com", "KubernetesUpgrade") => &["Phase", "Current"],
+        ("cilium.io", "CiliumBGPNodeConfig") => &["Established", "Down Peers"],
+        ("cilium.io", "CiliumLoadBalancerIPPool") => &["IPs Available", "Conflicting"],
+        ("cilium.io", "CiliumNetworkPolicy" | "CiliumClusterwideNetworkPolicy") => {
+            &["Valid", "Selects"]
+        }
+        ("monitoring.coreos.com", "PrometheusRule") => &["Status", "Alerts"],
+        ("gateway.envoyproxy.io", _) => &["Status", "Targets"],
+        _ => &[],
+    }
+}
+
 /// Colour class for a [`ColumnKind::Bool`] cell, from the cell's own value.
 pub(crate) fn bool_color(value: &str) -> &'static str {
     match value {

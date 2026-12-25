@@ -160,17 +160,23 @@ fn compare_rows(a: &ResourceRow, b: &ResourceRow, sort_key: SortKey) -> Ordering
     .then_with(|| a.uid.cmp(&b.uid))
 }
 
-/// Pick up to 2 columns to surface on a mobile card: a state column (see
-/// [`crate::app::columns::ColumnKind::is_state`]) first if present, then fill
+/// Pick up to 2 columns to surface on a mobile card: the kind's `preferred`
+/// ones (see [`crate::app::columns::summary_columns`]), then a state column (see
+/// [`crate::app::columns::ColumnKind::is_state`]) if none is shown yet, then fill
 /// the remaining slot in column order, skipping the identity columns the card
 /// already shows. Returns (label, value, kind) triples.
 pub(crate) fn surfaced_cells(
     columns: &[String],
     cells: &[String],
+    preferred: &[&str],
 ) -> Vec<(String, String, ColumnKind)> {
-    let mut idx: Vec<usize> = Vec::new();
-    if let Some(i) = columns.iter().position(|c| column_kind(c).is_state()) {
-        idx.push(i);
+    let mut idx: Vec<usize> = preferred
+        .iter()
+        .filter_map(|wanted| columns.iter().position(|column| column == wanted))
+        .take(2)
+        .collect();
+    if !idx.iter().any(|i| column_kind(&columns[*i]).is_state()) && idx.len() < 2 {
+        idx.extend(columns.iter().position(|c| column_kind(c).is_state()));
     }
     for (i, column) in columns.iter().enumerate() {
         if idx.len() >= 2 {
@@ -409,7 +415,7 @@ mod tests {
             ["default", "api", "True", "worker-1", "2026-01-01T00:00:00Z"].map(str::to_string);
 
         assert_eq!(
-            surfaced_cells(&columns, &cells),
+            surfaced_cells(&columns, &cells, &[]),
             vec![
                 ("Ready".to_string(), "True".to_string(), ColumnKind::Status,),
                 (
@@ -419,6 +425,22 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn mobile_surfaced_cells_prefer_the_kinds_own_columns() {
+        let columns = ["Name", "Ready", "Status", "Restarts", "Age"].map(str::to_string);
+        let cells = ["api", "1/1", "Running", "3", "1h"].map(str::to_string);
+        let labels = |preferred: &[&str]| {
+            surfaced_cells(&columns, &cells, preferred)
+                .into_iter()
+                .map(|(label, _, _)| label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&["Status", "Restarts"]), ["Status", "Restarts"]);
+        // Columns this table lacks leave room for the generic choice.
+        assert_eq!(labels(&["Restarts", "Missing"]), ["Restarts", "Ready"]);
+        assert_eq!(labels(&["Missing"]), ["Ready", "Status"]);
     }
 
     #[test]
@@ -435,7 +457,7 @@ mod tests {
         .map(str::to_string);
 
         assert_eq!(
-            surfaced_cells(&columns, &cells),
+            surfaced_cells(&columns, &cells, &[]),
             vec![
                 (
                     "Attached".to_string(),

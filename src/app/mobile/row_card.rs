@@ -33,9 +33,10 @@ impl CardFields {
     pub(crate) fn from_row(
         row: &ResourceRow,
         columns: &[String],
+        preferred: &[&str],
         kind_label: Option<String>,
     ) -> Self {
-        let extra = table_logic::surfaced_cells(columns, &row.cells)
+        let extra = table_logic::surfaced_cells(columns, &row.cells, preferred)
             .into_iter()
             .map(|(label, value, kind)| {
                 // Collapse multi-value Table cells to the desktop's compact form.

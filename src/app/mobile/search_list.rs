@@ -7,6 +7,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use roder_core::{ResourceAction, ResourceKind, WatchEvent};
 
+use crate::app::columns::summary_columns;
 use crate::app::controllers::detail::selection_permissions_resource;
 use crate::app::events::make_do_delete_multi;
 use crate::app::hooks::{use_table_state, Coalescer};
@@ -280,6 +281,7 @@ pub(crate) fn MobileSearchList() -> impl IntoView {
                             Some(CardFields::from_row(
                                 &mr.row,
                                 &columns,
+                                summary_columns(&mr.kind.group, &mr.kind.kind),
                                 Some(mr.kind.kind.clone()),
                             ))
                         });

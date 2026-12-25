@@ -1,9 +1,11 @@
-//! Cilium row projectors: LoadBalancer IP pools and the BGP control plane.
+//! Cilium row projectors: network policies, endpoints, LoadBalancer IP pools and
+//! the BGP control plane.
 
 use roder_core::RowStatus;
 use serde_json::Value;
 
 use super::accessors::{int_at, str_at};
+use super::format::{items, selector_summary};
 use super::status::{condition_is, condition_message, condition_reason, condition_status};
 
 /// Every BGP instance's peers, from `spec` (configured) or `status` (observed).
@@ -13,10 +15,6 @@ fn bgp_peers<'a>(data: &'a Value, section: &str) -> impl Iterator<Item = &'a Val
             .and_then(|value| value.get("bgpInstances")),
     )
     .flat_map(|instance| items(instance.get("peers")))
-}
-
-fn items(value: Option<&Value>) -> impl Iterator<Item = &Value> {
-    value.and_then(Value::as_array).into_iter().flatten()
 }
 
 /// The first problem condition that is True, as (reason, message).
@@ -107,6 +105,92 @@ pub(crate) fn bgp_peer_config_cells(data: &Value) -> (Vec<String>, RowStatus) {
     (vec![families, auth_secret, message], status)
 }
 
+/// CiliumNetworkPolicy and its cluster-wide variant. Rules live in `spec`, in the
+/// `specs` list, or both.
+pub(crate) fn network_policy_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let rules = data
+        .get("spec")
+        .filter(|spec| spec.is_object())
+        .into_iter()
+        .chain(items(data.get("specs")))
+        .collect::<Vec<_>>();
+    let selects = rules
+        .iter()
+        .flat_map(|rule| match rule.get("nodeSelector") {
+            Some(nodes) => selector_summary(Some(nodes))
+                .into_iter()
+                .map(|requirement| format!("node: {requirement}"))
+                .collect(),
+            None => selector_summary(rule.get("endpointSelector")),
+        })
+        .collect::<Vec<_>>();
+    let count = |key: &str| {
+        rules
+            .iter()
+            .map(|rule| items(rule.get(key)).count())
+            .sum::<usize>()
+    };
+    let direction = |allow: &str, deny: &str| match (count(allow), count(deny)) {
+        (0, 0) => String::new(),
+        (allow, 0) => format!("{allow} allow"),
+        (0, deny) => format!("{deny} deny"),
+        (allow, deny) => format!("{allow} allow, {deny} deny"),
+    };
+
+    let valid = condition_status(data, "Valid").unwrap_or_default();
+    let (message, status) = match valid.as_str() {
+        "True" => (String::new(), RowStatus::Ok),
+        "False" => (
+            condition_message(data, "Valid").unwrap_or_default(),
+            RowStatus::Error,
+        ),
+        _ => (String::new(), RowStatus::Unknown),
+    };
+    (
+        vec![
+            selects.join("\n"),
+            direction("ingress", "ingressDeny"),
+            direction("egress", "egressDeny"),
+            valid,
+            message,
+        ],
+        status,
+    )
+}
+
+/// Health details are only published when Cilium is configured to report them,
+/// so the endpoint state alone has to be enough.
+pub(crate) fn endpoint_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let state = str_at(data, &["status", "state"]).unwrap_or_default();
+    let health = str_at(data, &["status", "health", "overallHealth"]).unwrap_or_default();
+    let failing = items(data.pointer("/status/controllers"))
+        .filter(|controller| {
+            int_at(controller, &["status", "consecutive-failure-count"]).unwrap_or(0) > 0
+        })
+        .map(|controller| {
+            let name = str_at(controller, &["name"]).unwrap_or_default();
+            match str_at(controller, &["status", "last-failure-msg"]) {
+                Some(message) if !message.is_empty() => format!("{name}: {message}"),
+                _ => name,
+            }
+        })
+        .collect::<Vec<_>>();
+
+    let status = match state.as_str() {
+        "invalid" => RowStatus::Error,
+        "ready" => match health.to_ascii_lowercase().as_str() {
+            "failure" => RowStatus::Error,
+            "warning" => RowStatus::Warn,
+            _ if !failing.is_empty() => RowStatus::Warn,
+            _ => RowStatus::Ok,
+        },
+        "disconnecting" | "disconnected" | "not-ready" => RowStatus::Warn,
+        "" => RowStatus::Unknown,
+        _ => RowStatus::Pending,
+    };
+    (vec![state, health, failing.join("\n")], status)
+}
+
 pub(crate) fn load_balancer_pool_cells(data: &Value) -> (Vec<String>, RowStatus) {
     let disabled = data
         .pointer("/spec/disabled")
@@ -171,6 +255,76 @@ mod tests {
             "spec": {"bgpInstances": [{"name": "cilium", "peers": configured}]},
             "status": {"bgpInstances": [{"name": "cilium", "peers": observed}]}
         })
+    }
+
+    #[test]
+    fn network_policy_summarizes_rules_and_validity() {
+        let policy = |valid: &str| {
+            json!({
+                "spec": {
+                    "endpointSelector": {"matchLabels": {"app": "api"}},
+                    "ingress": [{}],
+                    "ingressDeny": [{}, {}]
+                },
+                "specs": [{"nodeSelector": {}, "egressDeny": [{}]}],
+                "status": {"conditions": [
+                    {"type": "Valid", "status": valid, "message": "bad CIDR"}
+                ]}
+            })
+        };
+        let (cells, status) = network_policy_cells(&policy("True"));
+        assert_eq!(
+            cells,
+            [
+                "app=api\nnode: everything",
+                "1 allow, 2 deny",
+                "1 deny",
+                "True",
+                ""
+            ]
+        );
+        assert_eq!(status, RowStatus::Ok);
+
+        let (cells, status) = network_policy_cells(&policy("False"));
+        assert_eq!(cells[4], "bad CIDR");
+        assert_eq!(status, RowStatus::Error);
+
+        let specs_only = json!({"spec": null, "specs": [{"endpointSelector": {}}]});
+        assert_eq!(network_policy_cells(&specs_only).0[0], "everything");
+    }
+
+    #[test]
+    fn endpoint_health_uses_details_only_when_reported() {
+        let endpoint = |state: &str, health: &str, failures: i64| {
+            json!({"status": {
+                "state": state,
+                "health": {"overallHealth": health},
+                "controllers": [{
+                    "name": "sync-policy",
+                    "status": {
+                        "consecutive-failure-count": failures,
+                        "last-failure-msg": "timeout"
+                    }
+                }]
+            }})
+        };
+        let cases = [
+            (json!({"status": {"state": "ready"}}), RowStatus::Ok),
+            (endpoint("ready", "OK", 0), RowStatus::Ok),
+            (endpoint("ready", "Failure", 0), RowStatus::Error),
+            (endpoint("ready", "OK", 2), RowStatus::Warn),
+            (endpoint("regenerating", "", 0), RowStatus::Pending),
+            (endpoint("disconnected", "", 0), RowStatus::Warn),
+            (endpoint("invalid", "", 0), RowStatus::Error),
+            (json!({}), RowStatus::Unknown),
+        ];
+        for (data, expected) in cases {
+            assert_eq!(endpoint_cells(&data).1, expected, "{data}");
+        }
+        assert_eq!(
+            endpoint_cells(&endpoint("ready", "OK", 2)).0[2],
+            "sync-policy: timeout"
+        );
     }
 
     #[test]

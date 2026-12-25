@@ -4,6 +4,7 @@ use roder_core::RowStatus;
 use serde_json::Value;
 
 use super::accessors::{int_at, intstr_at, str_at};
+use super::format::{items, selector_summary, strings};
 use super::status::{condition, condition_from, status_generation_is_stale};
 
 pub(crate) fn prometheus_cells(data: &Value) -> (Vec<String>, RowStatus) {
@@ -159,34 +160,6 @@ fn target_cells(
     )
 }
 
-fn selector_summary(selector: Option<&Value>) -> Vec<String> {
-    let labels = selector
-        .and_then(|selector| selector.get("matchLabels"))
-        .and_then(Value::as_object);
-    let mut summary = labels
-        .into_iter()
-        .flatten()
-        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
-        .collect::<Vec<_>>();
-    let expressions = items(selector.and_then(|selector| selector.get("matchExpressions")));
-    summary.extend(expressions.map(|expression| {
-        let text = |key| str_at(expression, &[key]).unwrap_or_default();
-        let values = strings(expression.get("values")).join(", ");
-        format!("{} {} ({values})", text("key"), text("operator"))
-    }));
-    if summary.is_empty() {
-        summary.push("everything".to_string());
-    }
-    summary
-}
-
-fn strings(value: Option<&Value>) -> Vec<String> {
-    items(value)
-        .filter_map(Value::as_str)
-        .map(str::to_string)
-        .collect()
-}
-
 /// Whether the Prometheus Operator accepted this configuration resource, across
 /// every workload that selected it. No binding means nothing selected it.
 fn binding_health(data: &Value) -> (String, String, RowStatus) {
@@ -211,10 +184,6 @@ fn binding_health(data: &Value) -> (String, String, RowStatus) {
     } else {
         (String::new(), String::new(), RowStatus::Unknown)
     }
-}
-
-fn items(value: Option<&Value>) -> impl Iterator<Item = &Value> {
-    value.and_then(Value::as_array).into_iter().flatten()
 }
 
 fn desired_replicas(data: &Value, sharded: bool) -> i64 {

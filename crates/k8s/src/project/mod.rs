@@ -30,7 +30,8 @@ mod workloads;
 pub(crate) use self::accessors::{parse_timestamp, ts_string};
 use self::certmanager::{acme_state_cells, certificate_cells, certrequest_cells, issuer_cells};
 use self::cilium::{
-    bgp_cluster_cells, bgp_node_cells, bgp_peer_config_cells, load_balancer_pool_cells,
+    bgp_cluster_cells, bgp_node_cells, bgp_peer_config_cells, endpoint_cells,
+    load_balancer_pool_cells, network_policy_cells,
 };
 use self::cnpg::{
     backup_cells, cluster_cells, failover_quorum_cells, image_catalog_cells, object_store_cells,
@@ -320,6 +321,14 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
                 "Down Peers"
             ],
             Plain(bgp_node_cells)
+        ),
+        ("cilium.io", "CiliumNetworkPolicy" | "CiliumClusterwideNetworkPolicy") => custom_view!(
+            &["Selects", "Ingress", "Egress", "Valid", "Message"],
+            Plain(network_policy_cells)
+        ),
+        ("cilium.io", "CiliumEndpoint") => custom_view!(
+            &["Endpoint State", "Health", "Failing Controllers"],
+            Plain(endpoint_cells)
         ),
         ("cilium.io", "CiliumBGPPeerConfig") => custom_view!(
             &["Families", "Auth Secret", "Message"],

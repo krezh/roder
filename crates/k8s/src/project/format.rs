@@ -5,7 +5,44 @@
 
 use serde_json::Value;
 
-use super::accessors::int_at;
+use super::accessors::{int_at, str_at};
+
+pub(crate) fn items(value: Option<&Value>) -> impl Iterator<Item = &Value> {
+    value.and_then(Value::as_array).into_iter().flatten()
+}
+
+pub(crate) fn strings(value: Option<&Value>) -> Vec<String> {
+    items(value)
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+/// A Kubernetes label selector, one requirement per entry. An empty selector
+/// matches everything.
+pub(crate) fn selector_summary(selector: Option<&Value>) -> Vec<String> {
+    let labels = selector
+        .and_then(|selector| selector.get("matchLabels"))
+        .and_then(Value::as_object);
+    let mut summary = labels
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect::<Vec<_>>();
+    let expressions = items(selector.and_then(|selector| selector.get("matchExpressions")));
+    summary.extend(expressions.map(|expression| {
+        let text = |key| str_at(expression, &[key]).unwrap_or_default();
+        let requirement = format!("{} {}", text("key"), text("operator"));
+        match strings(expression.get("values")) {
+            values if values.is_empty() => requirement,
+            values => format!("{requirement} ({})", values.join(", ")),
+        }
+    }));
+    if summary.is_empty() {
+        summary.push("everything".to_string());
+    }
+    summary
+}
 
 /// Render a byte count using the binary (Ki/Mi/Gi/Ti) suffixes that match how
 /// Kubernetes itself quantises storage. `0.0` or sub-1-KiB returns the raw

@@ -38,7 +38,10 @@ use self::eso::{cluster_external_secret_cells, eso_generic_cells, external_secre
 use self::flux::ready_message_cells;
 use self::gateway::{gateway_cells, gatewayclass_cells, httproute_cells, parent_route_cells};
 pub(crate) use self::kopiur::{recorded_verification_failed, verification_enabled};
-use self::kopiur::{snapshot_cells, snapshot_policy_cells, snapshot_schedule_cells};
+use self::kopiur::{
+    repository_cells, repository_replication_cells, restore_cells, snapshot_cells,
+    snapshot_policy_cells, snapshot_replication_cells, snapshot_schedule_cells,
+};
 use self::pods::pod_cells;
 use self::prometheus::{
     alertmanager_cells, prometheus_agent_cells, prometheus_cells, thanos_ruler_cells,
@@ -51,6 +54,17 @@ use self::workloads::{
     cronjob_cells, daemonset_cells, deployment_cells, job_cells, replicaset_cells,
     statefulset_cells,
 };
+
+/// Shared by Kopiur's repository and snapshot replications.
+const REPLICATION_HEADERS: &[&str] = &[
+    "Source",
+    "Destination",
+    "Schedule",
+    "Suspended",
+    "Phase",
+    "Last",
+    "Message",
+];
 
 /// One source of truth per kind: the extra column headers *and* the projector that
 /// fills them, defined together in the same match arm so they can't drift apart.
@@ -237,6 +251,20 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
             ],
             Plain(snapshot_cells)
         ),
+        ("kopiur.home-operations.com", "Repository" | "ClusterRepository") => custom_view!(
+            &["Phase", "Backend", "Snapshots", "Status", "Message"],
+            Plain(repository_cells)
+        ),
+        ("kopiur.home-operations.com", "Restore") => custom_view!(
+            &["Phase", "Source", "Target", "Snapshot", "Status", "Message"],
+            Plain(restore_cells)
+        ),
+        ("kopiur.home-operations.com", "RepositoryReplication") => {
+            custom_view!(REPLICATION_HEADERS, Plain(repository_replication_cells))
+        }
+        ("kopiur.home-operations.com", "SnapshotReplication") => {
+            custom_view!(REPLICATION_HEADERS, Plain(snapshot_replication_cells))
+        }
         ("monitoring.coreos.com", "Prometheus") => custom_view!(
             &[
                 "Version",
@@ -1676,6 +1704,90 @@ mod tests {
                 .0;
             assert_eq!(row.cells[5], expected);
             assert_eq!(row.status, health);
+        }
+    }
+
+    #[test]
+    fn kopiur_layouts_replace_overlapping_server_columns() {
+        let group = "kopiur.home-operations.com";
+        let columns = |kind: &str, server: &[(&str, i32)]| {
+            let definitions = server
+                .iter()
+                .map(|(name, priority)| column(name, *priority))
+                .collect::<Vec<_>>();
+            table_layout(group, kind, true, &definitions).columns
+        };
+
+        assert_eq!(
+            columns(
+                "ClusterRepository",
+                &[
+                    ("Name", 0),
+                    ("Phase", 0),
+                    ("Backend", 0),
+                    ("Namespaces", 0),
+                    ("Server", 0),
+                    ("IndexBlobs", 1),
+                    ("Age", 0),
+                ]
+            ),
+            [
+                "Namespace",
+                "Name",
+                "Phase",
+                "Backend",
+                "Snapshots",
+                "Status",
+                "Message",
+                "Namespaces",
+                "Server",
+                "IndexBlobs",
+                "Age"
+            ]
+        );
+        assert_eq!(
+            columns(
+                "Restore",
+                &[("Name", 0), ("Phase", 0), ("Source", 0), ("Age", 0)]
+            ),
+            [
+                "Namespace",
+                "Name",
+                "Phase",
+                "Source",
+                "Target",
+                "Snapshot",
+                "Status",
+                "Message",
+                "Age"
+            ]
+        );
+        for kind in ["RepositoryReplication", "SnapshotReplication"] {
+            assert_eq!(
+                columns(
+                    kind,
+                    &[
+                        ("Name", 0),
+                        ("Source", 0),
+                        ("Destination", 0),
+                        ("Schedule", 0),
+                        ("Last", 0),
+                        ("Age", 0),
+                    ]
+                ),
+                [
+                    "Namespace",
+                    "Name",
+                    "Source",
+                    "Destination",
+                    "Schedule",
+                    "Suspended",
+                    "Phase",
+                    "Last",
+                    "Message",
+                    "Age"
+                ]
+            );
         }
     }
 

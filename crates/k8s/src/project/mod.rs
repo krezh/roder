@@ -37,8 +37,8 @@ use self::cnpg::{
     pooler_cells, scheduled_backup_cells,
 };
 use self::core::{
-    configmap_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells, hpa_cells,
-    ingress_cells, namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells,
+    configmap_cells, crd_cells, csr_cells, endpoints_cells, endpointslice_cells, event_cells,
+    hpa_cells, ingress_cells, namespace_cells, node_cells, pdb_cells, pv_cells, pvc_cells,
     resource_quota_cells, secret_cells, service_cells, storageclass_cells, volumeattachment_cells,
 };
 use self::eso::{cluster_external_secret_cells, eso_generic_cells, external_secret_cells};
@@ -441,6 +441,9 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
         ("certificates.k8s.io", "CertificateSigningRequest") => {
             view!(&["Condition"], Plain(csr_cells))
         }
+        ("apiextensions.k8s.io", "CustomResourceDefinition") => {
+            view!(&["Status", "Message"], Plain(crd_cells))
+        }
         ("", "Event") => view!(
             &["Last Seen", "Type", "Reason", "Object", "Message"],
             Plain(event_cells)
@@ -744,6 +747,7 @@ fn enhancement_headers(group: &str, kind: &str) -> &'static [&'static str] {
         ("", "Event" | "ResourceQuota")
         | ("batch", "CronJob")
         | ("certificates.k8s.io", "CertificateSigningRequest")
+        | ("apiextensions.k8s.io", "CustomResourceDefinition")
         | ("storage.k8s.io", "VolumeAttachment") => explicit_view(group, kind)
             .map(|view| view.headers)
             .unwrap_or(&[]),
@@ -781,6 +785,10 @@ fn enhancement_values(
         }
         ("certificates.k8s.io", "CertificateSigningRequest") => {
             let (cells, status) = csr_cells(data);
+            (cells, vec![], status)
+        }
+        ("apiextensions.k8s.io", "CustomResourceDefinition") => {
+            let (cells, status) = crd_cells(data);
             (cells, vec![], status)
         }
         ("batch", "CronJob") => {

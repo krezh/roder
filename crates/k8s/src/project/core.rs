@@ -9,7 +9,8 @@ use crate::metrics::{parse_quantity, PvcUsage};
 use super::accessors::{data_count, int_at, intstr_at, str_at};
 use super::format::{endpoints_summary, hpa_targets, human_bytes, short_access_mode};
 use super::status::{
-    cond_to_status, condition_reason, condition_status, status_generation_is_stale,
+    cond_to_status, condition_is, condition_message, condition_reason, condition_status,
+    status_generation_is_stale,
 };
 
 pub(crate) fn namespace_cells(data: &Value) -> (Vec<String>, RowStatus) {
@@ -406,6 +407,57 @@ pub(crate) fn csr_cells(data: &Value) -> (Vec<String>, RowStatus) {
     (vec![state.label().to_string()], st)
 }
 
+/// A CRD serves its kind once its names are accepted and it is Established.
+pub(crate) fn crd_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let row = |state: &str, message: String, status| (vec![state.to_string(), message], status);
+    let message = |type_| condition_message(data, type_).unwrap_or_default();
+
+    if condition_is(data, "Terminating", "True") {
+        return row("Terminating", message("Terminating"), RowStatus::Pending);
+    }
+    if condition_is(data, "NamesAccepted", "False") {
+        return row("NamesConflict", message("NamesAccepted"), RowStatus::Error);
+    }
+    if condition_is(data, "NonStructuralSchema", "True") {
+        return row(
+            "NonStructuralSchema",
+            message("NonStructuralSchema"),
+            RowStatus::Warn,
+        );
+    }
+    if !condition_is(data, "Established", "True") {
+        return row("Pending", message("Established"), RowStatus::Pending);
+    }
+
+    let versions = |path: &str| {
+        data.pointer(path)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let served = versions("/spec/versions")
+        .filter(|version| version.get("served").and_then(Value::as_bool) == Some(true))
+        .filter_map(|version| version.get("name").and_then(Value::as_str))
+        .collect::<Vec<_>>();
+    if served.is_empty() {
+        return row(
+            "NotServed",
+            "No version is served".to_string(),
+            RowStatus::Warn,
+        );
+    }
+    let unserved = versions("/status/storedVersions")
+        .filter_map(Value::as_str)
+        .filter(|stored| !served.contains(stored))
+        .collect::<Vec<_>>();
+    let message = if unserved.is_empty() {
+        String::new()
+    } else {
+        format!("Stored but not served: {}", unserved.join(", "))
+    };
+    row("Established", message, RowStatus::Ok)
+}
+
 /// Percentage of a quota at which its row turns to a warning.
 const QUOTA_WARN_PERCENT: f64 = 90.0;
 
@@ -449,6 +501,66 @@ pub(crate) fn resource_quota_cells(data: &Value) -> (Vec<String>, RowStatus) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn crd_status_covers_naming_termination_and_served_versions() {
+        let crd = |conditions: Value, served: bool, stored: Value| {
+            json!({
+                "spec": {"versions": [
+                    {"name": "v1", "served": served},
+                    {"name": "v1alpha1", "served": false}
+                ]},
+                "status": {"conditions": conditions, "storedVersions": stored}
+            })
+        };
+        let condition =
+            |type_: &str, status: &str| json!({"type": type_, "status": status, "message": "why"});
+        let established = json!([
+            condition("NamesAccepted", "True"),
+            condition("Established", "True")
+        ]);
+        let cases = [
+            (
+                crd(established.clone(), true, json!(["v1"])),
+                ["Established", ""],
+                RowStatus::Ok,
+            ),
+            (
+                crd(established.clone(), true, json!(["v1alpha1", "v1"])),
+                ["Established", "Stored but not served: v1alpha1"],
+                RowStatus::Ok,
+            ),
+            (
+                crd(established, false, json!(["v1"])),
+                ["NotServed", "No version is served"],
+                RowStatus::Warn,
+            ),
+            (
+                crd(
+                    json!([condition("NamesAccepted", "False")]),
+                    true,
+                    json!([]),
+                ),
+                ["NamesConflict", "why"],
+                RowStatus::Error,
+            ),
+            (
+                crd(json!([condition("Terminating", "True")]), true, json!([])),
+                ["Terminating", "why"],
+                RowStatus::Pending,
+            ),
+            (
+                crd(json!([]), true, json!([])),
+                ["Pending", ""],
+                RowStatus::Pending,
+            ),
+        ];
+        for (data, expected, health) in cases {
+            let (cells, status) = crd_cells(&data);
+            assert_eq!(cells, expected, "{data}");
+            assert_eq!(status, health, "{data}");
+        }
+    }
 
     #[test]
     fn resource_quota_reports_its_fullest_resource() {

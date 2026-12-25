@@ -4,7 +4,7 @@ use roder_core::RowStatus;
 use serde_json::Value;
 
 use super::accessors::{int_at, str_at};
-use super::status::{condition, status_generation_is_stale};
+use super::status::{condition, condition_from, status_generation_is_stale};
 
 pub(crate) fn prometheus_cells(data: &Value) -> (Vec<String>, RowStatus) {
     readiness_cells(data, true)
@@ -48,6 +48,59 @@ fn readiness_cells(data: &Value, sharded: bool) -> (Vec<String>, RowStatus) {
         ],
         status,
     )
+}
+
+pub(crate) fn prometheus_rule_cells(data: &Value) -> (Vec<String>, RowStatus) {
+    let groups = items(data.pointer("/spec/groups")).collect::<Vec<_>>();
+    let rules = groups
+        .iter()
+        .flat_map(|group| items(group.get("rules")))
+        .collect::<Vec<_>>();
+    let alerts = rules
+        .iter()
+        .filter(|rule| rule.get("alert").is_some())
+        .count();
+    let (state, message, status) = binding_health(data);
+    (
+        vec![
+            groups.len().to_string(),
+            alerts.to_string(),
+            (rules.len() - alerts).to_string(),
+            state,
+            message,
+        ],
+        status,
+    )
+}
+
+/// Whether the Prometheus Operator accepted this configuration resource, across
+/// every workload that selected it. No binding means nothing selected it.
+fn binding_health(data: &Value) -> (String, String, RowStatus) {
+    let generation = int_at(data, &["metadata", "generation"]);
+    let mut accepted = false;
+    for binding in items(data.pointer("/status/bindings")) {
+        let Some(conditions) = binding.get("conditions").and_then(Value::as_array) else {
+            continue;
+        };
+        let Some(condition) = condition_from(conditions, generation, "Accepted") else {
+            continue;
+        };
+        let text = |key| str_at(condition, &[key]).unwrap_or_default();
+        match text("status").as_str() {
+            "True" => accepted = true,
+            "False" => return ("Rejected".into(), text("message"), RowStatus::Error),
+            _ => return ("Pending".into(), text("message"), RowStatus::Pending),
+        }
+    }
+    if accepted {
+        ("Accepted".into(), String::new(), RowStatus::Ok)
+    } else {
+        (String::new(), String::new(), RowStatus::Unknown)
+    }
+}
+
+fn items(value: Option<&Value>) -> impl Iterator<Item = &Value> {
+    value.and_then(Value::as_array).into_iter().flatten()
 }
 
 fn desired_replicas(data: &Value, sharded: bool) -> i64 {
@@ -133,6 +186,38 @@ fn readiness_status(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn bound(status: &str) -> Value {
+        json!({"bindings": [
+            {"conditions": [{"type": "Accepted", "status": "True"}]},
+            {"conditions": [{"type": "Accepted", "status": status, "message": "bad expr"}]}
+        ]})
+    }
+
+    #[test]
+    fn prometheus_rule_counts_rules_and_reports_rejection() {
+        let rule = |status: Value| {
+            json!({
+                "spec": {"groups": [
+                    {"name": "a", "rules": [{"alert": "Down"}, {"record": "x:y"}]},
+                    {"name": "b", "rules": [{"alert": "Slow"}]}
+                ]},
+                "status": status
+            })
+        };
+        let (cells, status) = prometheus_rule_cells(&rule(bound("True")));
+        assert_eq!(cells, ["2", "2", "1", "Accepted", ""]);
+        assert_eq!(status, RowStatus::Ok);
+
+        let (cells, status) = prometheus_rule_cells(&rule(bound("False")));
+        assert_eq!(cells[3..], ["Rejected", "bad expr"]);
+        assert_eq!(status, RowStatus::Error);
+
+        assert_eq!(
+            prometheus_rule_cells(&rule(json!({}))).1,
+            RowStatus::Unknown
+        );
+    }
 
     #[test]
     fn sharded_prometheus_projects_total_readiness() {

@@ -54,7 +54,8 @@ use self::kopiur::{
 };
 use self::pods::pod_cells;
 use self::prometheus::{
-    alertmanager_cells, prometheus_agent_cells, prometheus_cells, thanos_ruler_cells,
+    alertmanager_cells, prometheus_agent_cells, prometheus_cells, prometheus_rule_cells,
+    thanos_ruler_cells,
 };
 use self::rbac::rolebinding_cells;
 use self::rook::{
@@ -374,6 +375,10 @@ fn explicit_view(group: &str, kind: &str) -> Option<KindView> {
                 "Paused"
             ],
             Plain(thanos_ruler_cells)
+        ),
+        ("monitoring.coreos.com", "PrometheusRule") => custom_view!(
+            &["Groups", "Alerts", "Recordings", "Status", "Message"],
+            Plain(prometheus_rule_cells)
         ),
         // Gateway API: HTTPRoute plus its Gateway/GatewayClass and sibling route kinds.
         ("gateway.networking.k8s.io", "HTTPRoute")

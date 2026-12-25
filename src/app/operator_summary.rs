@@ -41,6 +41,15 @@ impl Stat {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+struct HistoryEntry {
+    title: String,
+    state: String,
+    state_class: &'static str,
+    note: String,
+    timestamp: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OperatorSummary {
     title: &'static str,
     state: String,
@@ -48,6 +57,7 @@ pub(crate) struct OperatorSummary {
     /// Problems and messages, one line each.
     reasons: Vec<String>,
     stats: Vec<Stat>,
+    history: Vec<HistoryEntry>,
     /// `status` scalars the summary already shows.
     covered: &'static [&'static str],
 }
@@ -69,6 +79,7 @@ pub(crate) fn operator_summary(object: &Value) -> Option<OperatorSummary> {
         ("ceph.rook.io", "CephObjectStore") => Some(ceph_object_store(object)),
         ("kopiur.home-operations.com", "SnapshotPolicy") => Some(kopiur_policy(object)),
         ("kopiur.home-operations.com", "Snapshot") => Some(kopiur_snapshot(object)),
+        ("kopiur.home-operations.com", "Restore") => Some(kopiur_restore(object)),
         _ => None,
     }
 }
@@ -101,6 +112,21 @@ pub(crate) fn OperatorSummaryView(summary: OperatorSummary) -> impl IntoView {
                     }
                 }).collect_view()}
             </div>
+            {(!summary.history.is_empty()).then(|| view! {
+                <div class="summary-history">
+                    {summary.history.into_iter().map(|entry| {
+                        let age = data::humanize_age(&entry.timestamp);
+                        view! {
+                            <div class="summary-history-row">
+                                <span class="summary-history-title">{entry.title}</span>
+                                <strong class=entry.state_class>{entry.state}</strong>
+                                <time data-tip=entry.timestamp>{age}</time>
+                                {(!entry.note.is_empty()).then(|| view! { <p>{entry.note}</p> })}
+                            </div>
+                        }
+                    }).collect_view()}
+                </div>
+            })}
         </section>
     }
 }
@@ -185,6 +211,7 @@ fn ceph_cluster(object: &Value) -> OperatorSummary {
         state_class,
         reasons,
         stats,
+        history: Vec::new(),
         covered: &[],
     }
 }
@@ -253,6 +280,7 @@ fn ceph_block_pool(object: &Value) -> OperatorSummary {
         state: or_unreported(phase),
         reasons,
         stats,
+        history: Vec::new(),
         covered: &["phase", "poolID"],
     }
 }
@@ -299,6 +327,7 @@ fn ceph_filesystem(object: &Value) -> OperatorSummary {
         state: or_unreported(phase),
         reasons: Vec::new(),
         stats,
+        history: Vec::new(),
         covered: &["phase"],
     }
 }
@@ -353,6 +382,7 @@ fn ceph_object_store(object: &Value) -> OperatorSummary {
             .into_iter()
             .collect(),
         stats,
+        history: Vec::new(),
         covered: &["phase", "message", "replicas"],
     }
 }
@@ -481,6 +511,7 @@ fn kopiur_policy(object: &Value) -> OperatorSummary {
         state_class,
         reasons,
         stats,
+        history: Vec::new(),
         covered: &[
             "lastSuccessfulSnapshot",
             "lastVerified",
@@ -556,7 +587,78 @@ fn kopiur_snapshot(object: &Value) -> OperatorSummary {
         state: or_unreported(phase),
         reasons: kopiur_failure(object),
         stats,
+        history: Vec::new(),
         covered: &["phase", "origin"],
+    }
+}
+
+/// A Restore fills one volume per claiming PVC, each with its own outcome.
+fn kopiur_restore(object: &Value) -> OperatorSummary {
+    let phase = text(object, &["status", "phase"]);
+    let mut stats = Vec::new();
+    match json_str(object, &["spec", "source", "fromPolicy", "name"]) {
+        Some(policy) => stats.push(Stat::new("From policy", policy)),
+        None => stats.push(Stat::new("Source", text(object, &["status", "sourceKind"]))),
+    }
+    let snapshot = match text(object, &["status", "resolved", "resolution"]).as_str() {
+        "NoSnapshot" => Stat::new("Snapshot", "None found").note("The volume was left empty"),
+        _ => Stat::new(
+            "Snapshot",
+            text(object, &["status", "resolved", "kopiaSnapshotID"]),
+        ),
+    };
+    stats.push(snapshot);
+    if let Some(bytes) = number(object, "/status/progress/bytesRestored") {
+        let files = number(object, "/status/progress/filesRestored");
+        stats.push(
+            Stat::new("Restored", format_bytes(bytes)).note(
+                files
+                    .map(|files| format!("{files} files"))
+                    .unwrap_or_default(),
+            ),
+        );
+    }
+    if let Some(attempts) = number(object, "/status/retry/attempts").filter(|count| *count > 0) {
+        stats.push(Stat::new("Retries", attempts.to_string()));
+    }
+    if let Some(ended) = json_str(object, &["status", "timing", "endTime"]) {
+        stats.push(Stat::at("Finished", Some(ended)));
+    } else if let Some(started) = json_str(object, &["status", "timing", "startTime"]) {
+        stats.push(Stat::at("Started", Some(started)));
+    }
+
+    let history = object
+        .pointer("/status/claims")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(claim, outcome)| {
+            let state = text(outcome, &["phase"]);
+            let empty = text(outcome, &["resolved", "resolution"]) == "NoSnapshot";
+            HistoryEntry {
+                title: claim.clone(),
+                state_class: if empty {
+                    "warning"
+                } else {
+                    phase_class(&state)
+                },
+                state: if empty { "Left empty".into() } else { state },
+                note: json_str(outcome, &["failure", "message"])
+                    .unwrap_or_else(|| text(outcome, &["message"])),
+                timestamp: json_str(outcome, &["observedAt"])
+                    .or_else(|| json_str(outcome, &["resolved", "pinnedAt"])),
+            }
+        })
+        .collect();
+
+    OperatorSummary {
+        title: "Restore",
+        state_class: phase_class(&phase),
+        state: or_unreported(phase),
+        reasons: kopiur_failure(object),
+        stats,
+        history,
+        covered: &["phase", "sourceKind"],
     }
 }
 
@@ -707,6 +809,56 @@ mod tests {
         );
         assert_eq!(failed.state_class, "error");
         assert_eq!(failed.reasons, ["repository locked"]);
+    }
+
+    #[test]
+    fn kopiur_restore_lists_the_outcome_of_each_claim() {
+        let restore = kopiur(
+            "Restore",
+            json!({"source": {"fromPolicy": {"name": "media"}}}),
+            json!({
+                "phase": "Restoring",
+                "resolved": {"resolution": "Snapshot", "kopiaSnapshotID": "9b79"},
+                "progress": {"bytesRestored": 2048, "filesRestored": 4},
+                "claims": {
+                    "a": {
+                        "phase": "Populated",
+                        "message": "restored",
+                        "resolved": {"resolution": "Snapshot", "pinnedAt": "2026-08-19T15:54:43Z"}
+                    },
+                    "b": {"phase": "Populated", "resolved": {"resolution": "NoSnapshot"}},
+                    "c": {"phase": "Failed", "failure": {"message": "out of space"}}
+                }
+            }),
+        );
+        assert_eq!(restore.state_class, "pending");
+        assert_eq!(stat(&restore, "From policy").value, "media");
+        assert_eq!(stat(&restore, "Snapshot").value, "9b79");
+        assert_eq!(stat(&restore, "Restored").note, "4 files");
+        let outcomes = restore
+            .history
+            .iter()
+            .map(|entry| (entry.state.as_str(), entry.state_class, entry.note.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            outcomes,
+            [
+                ("Populated", "ok", "restored"),
+                ("Left empty", "warning", ""),
+                ("Failed", "error", "out of space")
+            ]
+        );
+        assert_eq!(
+            restore.history[0].timestamp.as_deref(),
+            Some("2026-08-19T15:54:43Z")
+        );
+
+        let empty = kopiur(
+            "Restore",
+            json!({}),
+            json!({"phase": "Completed", "resolved": {"resolution": "NoSnapshot"}}),
+        );
+        assert_eq!(stat(&empty, "Snapshot").value, "None found");
     }
 
     #[test]

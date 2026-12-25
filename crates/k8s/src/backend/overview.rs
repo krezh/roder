@@ -124,28 +124,20 @@ impl Backend {
         let warnings = self.recent_warnings().await.unwrap_or_default();
 
         let groups = [
-            ("Flux", Category::Flux, None),
-            ("External Secrets", Category::ExternalSecrets, None),
-            ("cert-manager", Category::CertManager, None),
-            ("Rook Ceph", Category::Rook, None),
-            (
-                "Tuppr",
-                Category::Custom("home-operations.com".to_string()),
-                Some("tuppr.home-operations.com"),
-            ),
+            ("Flux", Category::Flux),
+            ("External Secrets", Category::ExternalSecrets),
+            ("cert-manager", Category::CertManager),
+            ("Rook Ceph", Category::Rook),
+            ("Tuppr", Category::Tuppr),
         ];
         let (mut controller_groups, cnpg_group, prometheus_group, kopiur_group) = tokio::join!(
-            join_all(
-                groups
-                    .into_iter()
-                    .map(|(name, category, group)| async move {
-                        ControllerHealthGroup {
-                            name: name.to_string(),
-                            resources: self.resource_rollups(category, group).await,
-                            signals: Vec::new(),
-                        }
-                    })
-            ),
+            join_all(groups.into_iter().map(|(name, category)| async move {
+                ControllerHealthGroup {
+                    name: name.to_string(),
+                    resources: self.resource_rollups(category).await,
+                    signals: Vec::new(),
+                }
+            })),
             self.cnpg_group(),
             self.prometheus_group(),
             self.kopiur_group(),
@@ -229,17 +221,13 @@ impl Backend {
     async fn resource_snapshots(
         &self,
         category: Category,
-        group: Option<&str>,
     ) -> Vec<(roder_core::ResourceKind, Result<Vec<DynamicObject>, String>)> {
         let catalog_store = self.shared.catalog();
         let catalog = catalog_store.load();
         let entries = catalog
             .entries
             .iter()
-            .filter(|entry| {
-                entry.kind.category == category
-                    && group.is_none_or(|group| entry.kind.group == group)
-            })
+            .filter(|entry| entry.kind.category == category)
             .cloned()
             .collect::<Vec<_>>();
 
@@ -251,12 +239,8 @@ impl Backend {
         .await
     }
 
-    async fn resource_rollups(
-        &self,
-        category: Category,
-        group: Option<&str>,
-    ) -> Vec<ResourceHealthRollup> {
-        self.resource_snapshots(category, group)
+    async fn resource_rollups(&self, category: Category) -> Vec<ResourceHealthRollup> {
+        self.resource_snapshots(category)
             .await
             .into_iter()
             .map(|(kind, objects)| summarize_resources(kind, objects))
@@ -265,7 +249,7 @@ impl Backend {
     }
 
     async fn cnpg_group(&self) -> ControllerHealthGroup {
-        let snapshots = self.resource_snapshots(Category::CloudNativePg, None).await;
+        let snapshots = self.resource_snapshots(Category::CloudNativePg).await;
         let signals = summarize_cnpg_signals(
             snapshot_objects(&snapshots, "Cluster"),
             snapshot_objects(&snapshots, "Backup"),
@@ -316,12 +300,7 @@ impl Backend {
     }
 
     async fn kopiur_group(&self) -> ControllerHealthGroup {
-        let snapshots = self
-            .resource_snapshots(
-                Category::Custom("home-operations.com".to_string()),
-                Some("kopiur.home-operations.com"),
-            )
-            .await;
+        let snapshots = self.resource_snapshots(Category::Kopiur).await;
         let signals = summarize_kopiur_signals(snapshot_objects(&snapshots, "SnapshotPolicy"));
         let resources = snapshots
             .into_iter()

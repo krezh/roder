@@ -44,6 +44,8 @@ pub enum Category {
     Rook,
     CloudNativePg,
     PrometheusOperator,
+    Kopiur,
+    Tuppr,
     Cluster,
     Custom(String),
 }
@@ -62,6 +64,8 @@ impl Category {
             Category::Rook => "Rook Ceph".into(),
             Category::CloudNativePg => "CloudNativePG".into(),
             Category::PrometheusOperator => "Prometheus Operator".into(),
+            Category::Kopiur => "Kopiur".into(),
+            Category::Tuppr => "Tuppr".into(),
             Category::Cluster => "Cluster".into(),
             Category::Custom(name) => name.clone(),
         }
@@ -82,7 +86,9 @@ impl Category {
             Category::Rook => 9,
             Category::CloudNativePg => 10,
             Category::PrometheusOperator => 11,
-            Category::Custom(_) => 12,
+            Category::Kopiur => 12,
+            Category::Tuppr => 13,
+            Category::Custom(_) => 14,
         }
     }
 

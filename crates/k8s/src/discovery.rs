@@ -95,6 +95,12 @@ fn classify(group: &str, kind: &str) -> Category {
     if group == "monitoring.coreos.com" {
         return Category::PrometheusOperator;
     }
+    if group == "kopiur.home-operations.com" {
+        return Category::Kopiur;
+    }
+    if group == "tuppr.home-operations.com" {
+        return Category::Tuppr;
+    }
     if group == "rbac.authorization.k8s.io" {
         return Category::Rbac;
     }
@@ -188,6 +194,17 @@ mod tests {
                 "monitoring.coreos.com",
                 "Prometheus",
                 Category::PrometheusOperator,
+            ),
+            (
+                "kopiur.home-operations.com",
+                "SnapshotPolicy",
+                Category::Kopiur,
+            ),
+            ("tuppr.home-operations.com", "TalosUpgrade", Category::Tuppr),
+            (
+                "other.home-operations.com",
+                "Thing",
+                Category::Custom("home-operations.com".to_string()),
             ),
             (
                 "kyverno.io",

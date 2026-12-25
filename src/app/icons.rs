@@ -42,6 +42,8 @@ pub(crate) fn tree_icon_class(category: Option<&Category>) -> &'static str {
         Some(Category::Rook) => "cat-rook",
         Some(Category::CloudNativePg) => "cat-cnpg",
         Some(Category::PrometheusOperator) => "cat-prometheus",
+        Some(Category::Kopiur) => "cat-kopiur",
+        Some(Category::Tuppr) => "cat-tuppr",
         Some(Category::Cluster) => "cat-cluster",
         Some(Category::Custom(_)) | None => "cat-fallback",
     }
@@ -70,6 +72,8 @@ pub(crate) fn tree_icon_glyph(category: Option<&Category>, kind: &str) -> &'stat
         (Some(Category::Rook), _) => "\u{2B22}",             // ⬢
         (Some(Category::CloudNativePg), _) => "PG",
         (Some(Category::PrometheusOperator), _) => "P",
+        (Some(Category::Kopiur), _) => "K",
+        (Some(Category::Tuppr), _) => "T",
         _ => "\u{25CF}", // ●
     }
 }

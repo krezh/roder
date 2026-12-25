@@ -64,6 +64,7 @@ pub(crate) fn operator_summary(object: &Value) -> Option<OperatorSummary> {
     let kind = json_str(object, &["kind"])?;
     match (group, kind.as_str()) {
         ("ceph.rook.io", "CephCluster") => Some(ceph_cluster(object)),
+        ("ceph.rook.io", "CephBlockPool") => Some(ceph_block_pool(object)),
         _ => None,
     }
 }
@@ -196,6 +197,98 @@ fn ceph_daemons(object: &Value, daemon: &str) -> Option<(u64, usize)> {
     ))
 }
 
+fn phase_class(phase: &str) -> &'static str {
+    match phase.to_ascii_lowercase().as_str() {
+        "ready" | "connected" | "created" | "succeeded" | "completed" | "populated" => "ok",
+        "failed" | "failure" | "error" => "error",
+        "degraded" => "warning",
+        _ => "pending",
+    }
+}
+
+fn ceph_block_pool(object: &Value) -> OperatorSummary {
+    let phase = text(object, &["status", "phase"]);
+    let spec = object.get("spec").unwrap_or(&Value::Null);
+    let mut stats = vec![
+        pool_redundancy("Redundancy", spec),
+        Stat::new("Device class", {
+            let class = text(spec, &["deviceClass"]);
+            if class.is_empty() {
+                "Any".into()
+            } else {
+                class
+            }
+        }),
+        Stat::new("Quota", pool_quota(spec)),
+        Stat::new("Pool ID", text(object, &["status", "poolID"])),
+    ];
+
+    let mut reasons = Vec::new();
+    if spec.pointer("/mirroring/enabled").and_then(Value::as_bool) == Some(true) {
+        let mirroring = object.pointer("/status/mirroringStatus");
+        let health = mirroring
+            .map(|status| text(status, &["summary", "health"]))
+            .unwrap_or_default();
+        stats.push(
+            Stat::new("Mirroring", or_unreported(health)).note(text(spec, &["mirroring", "mode"])),
+        );
+        let details = mirroring
+            .map(|status| text(status, &["details"]))
+            .unwrap_or_default();
+        if !details.is_empty() {
+            reasons.push(details);
+        }
+    } else {
+        stats.push(Stat::new("Mirroring", "Off"));
+    }
+
+    OperatorSummary {
+        title: "Pool status",
+        state_class: phase_class(&phase),
+        state: or_unreported(phase),
+        reasons,
+        stats,
+        covered: &["phase", "poolID"],
+    }
+}
+
+/// How a Ceph pool spec protects its data, and across which failure domain.
+fn pool_redundancy(label: &'static str, pool: &Value) -> Stat {
+    let data = number(pool, "/erasureCoded/dataChunks").unwrap_or(0);
+    let coding = number(pool, "/erasureCoded/codingChunks").unwrap_or(0);
+    let replicas = number(pool, "/replicated/size").unwrap_or(0);
+    let value = if data > 0 {
+        format!("Erasure coded {data}+{coding}")
+    } else if replicas > 0 {
+        format!("{replicas} replicas")
+    } else {
+        String::new()
+    };
+    let domain = text(pool, &["failureDomain"]);
+    Stat::new(label, value).note(if domain.is_empty() {
+        domain
+    } else {
+        format!("One per {domain}")
+    })
+}
+
+fn pool_quota(pool: &Value) -> String {
+    let size = json_str(pool, &["quotas", "maxSize"]).or_else(|| {
+        number(pool, "/quotas/maxBytes")
+            .filter(|bytes| *bytes > 0)
+            .map(format_bytes)
+    });
+    let objects = number(pool, "/quotas/maxObjects")
+        .filter(|objects| *objects > 0)
+        .map(|objects| format!("{objects} objects"));
+    let limits = size.into_iter().chain(objects).collect::<Vec<_>>();
+    if limits.is_empty() {
+        "None".into()
+    } else {
+        limits.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +307,51 @@ mod tests {
         let other = json!({"apiVersion": "example.io/v1", "kind": "CephCluster"});
         assert_eq!(operator_summary(&other), None);
         assert_eq!(operator_summary(&json!({})), None);
+    }
+
+    #[test]
+    fn block_pool_reports_redundancy_quota_and_mirroring() {
+        let pool = |spec: Value, status: Value| {
+            operator_summary(&json!({
+                "apiVersion": "ceph.rook.io/v1",
+                "kind": "CephBlockPool",
+                "spec": spec,
+                "status": status
+            }))
+            .unwrap()
+        };
+        let summary = pool(
+            json!({
+                "failureDomain": "host",
+                "erasureCoded": {"dataChunks": 0, "codingChunks": 0},
+                "replicated": {"size": 3},
+                "quotas": {}
+            }),
+            json!({"phase": "Ready", "poolID": 7}),
+        );
+        assert_eq!(summary.state_class, "ok");
+        assert_eq!(stat(&summary, "Redundancy").value, "3 replicas");
+        assert_eq!(stat(&summary, "Redundancy").note, "One per host");
+        assert_eq!(stat(&summary, "Quota").value, "None");
+        assert_eq!(stat(&summary, "Pool ID").value, "7");
+        assert_eq!(stat(&summary, "Mirroring").value, "Off");
+
+        let summary = pool(
+            json!({
+                "erasureCoded": {"dataChunks": 2, "codingChunks": 1},
+                "quotas": {"maxSize": "10Gi", "maxObjects": 5},
+                "mirroring": {"enabled": true, "mode": "image"}
+            }),
+            json!({
+                "phase": "Failure",
+                "mirroringStatus": {"summary": {"health": "WARNING"}, "details": "no peer"}
+            }),
+        );
+        assert_eq!(summary.state_class, "error");
+        assert_eq!(summary.reasons, ["no peer"]);
+        assert_eq!(stat(&summary, "Redundancy").value, "Erasure coded 2+1");
+        assert_eq!(stat(&summary, "Quota").value, "10Gi, 5 objects");
+        assert_eq!(stat(&summary, "Mirroring").value, "WARNING");
     }
 
     #[test]

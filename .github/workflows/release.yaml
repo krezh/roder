@@ -8,14 +8,16 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
   release:
     name: Build & push container image
     runs-on: ubuntu-latest
     environment: prod
     permissions:
-      contents: write
-      packages: write
+      contents: write # append install instructions to the release notes
+      packages: write # push the image and chart to GHCR
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,20 +107,28 @@ jobs:
           update_dependencies: false
 
       - name: Update Release with Helm Chart Info
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
-        with:
-          tag_name: ${{ github.event.release.tag_name }}
-          append_body: true
-          body: |
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
 
-            ## Helm Chart
+          notes="${RUNNER_TEMP}/release-notes.md"
+          gh release view "${TAG}" --json body --jq .body > "${notes}"
+          cat >> "${notes}" <<EOF
 
-            ```bash
-            helm install roder oci://ghcr.io/${{ github.repository_owner }}/charts/roder --version ${{ github.event.release.tag_name }}
-            ```
+          ## Helm Chart
 
-            ## Container Image
+          \`\`\`bash
+          helm install roder oci://ghcr.io/${OWNER}/charts/roder --version ${TAG}
+          \`\`\`
 
-            ```bash
-            docker pull ghcr.io/${{ github.repository_owner }}/roder:${{ github.event.release.tag_name }}
-            ```
+          ## Container Image
+
+          \`\`\`bash
+          docker pull ghcr.io/${OWNER}/roder:${TAG}
+          \`\`\`
+          EOF
+          gh release edit "${TAG}" --notes-file "${notes}"

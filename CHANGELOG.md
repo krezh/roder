@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/krezh/roder/compare/0.2.2...0.2.3) (2026-12-26)
+
+
+### Miscellaneous Chores
+
+* **cargo:** lock file maintenance cargo.lock ([#520](https://github.com/krezh/roder/issues/520)) ([1e84b97](https://github.com/krezh/roder/commit/1e84b977aa7715f116530a9cd62a81291705a422))
+
 ## [0.2.2](https://github.com/krezh/roder/compare/0.2.1...0.2.2) (2026-12-25)
 
 

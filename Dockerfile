@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build ----------------------------------------------------------------
-FROM ghcr.io/rust-lang/rust:1.101.0-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS build
+FROM ghcr.io/rust-lang/rust:1.101.0-trixie@sha256:6590ddf2e9f6a8a3a6e7d5af0f51f8c2634760e14a744ecbde8ab8023ad5fc0e AS build
 
 ARG WB_VERSION
 

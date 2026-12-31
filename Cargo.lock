@@ -4247,7 +4247,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "rustwright"
 version = "0.3.3"
-source = "git+https://github.com/Skyvern-AI/rustwright?rev=6fa5edff3c7530bd4a74e9e6cf13171bfec58d18#6fa5edff3c7530bd4a74e9e6cf13171bfec58d18"
+source = "git+https://github.com/Skyvern-AI/rustwright?rev=a9343a059584810cf49bb6dee1b8a49a59c3a8c3#a9343a059584810cf49bb6dee1b8a49a59c3a8c3"
 dependencies = [
  "rustwright-core",
  "serde",
@@ -4257,18 +4257,25 @@ dependencies = [
 [[package]]
 name = "rustwright-core"
 version = "0.3.3"
-source = "git+https://github.com/Skyvern-AI/rustwright?rev=6fa5edff3c7530bd4a74e9e6cf13171bfec58d18#6fa5edff3c7530bd4a74e9e6cf13171bfec58d18"
+source = "git+https://github.com/Skyvern-AI/rustwright?rev=a9343a059584810cf49bb6dee1b8a49a59c3a8c3#a9343a059584810cf49bb6dee1b8a49a59c3a8c3"
 dependencies = [
  "base64 0.22.1",
+ "brotli-decompressor",
  "futures-util",
+ "httparse",
  "libc",
- "reqwest 0.12.28",
+ "miniz_oxide",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.29",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
+ "url",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.2.4](https://github.com/krezh/roder/compare/0.2.3...0.2.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cargo:** update rust crate hyper-util (0.1.22 ➔ 0.1.23) ([#534](https://github.com/krezh/roder/issues/534)) ([868329b](https://github.com/krezh/roder/commit/868329b58f7c87d70d5a0a00f53a70999ce1c3de))
+* **cargo:** update rust crate leptos (0.8.23 ➔ 0.8.24) ([#555](https://github.com/krezh/roder/issues/555)) ([9d10176](https://github.com/krezh/roder/commit/9d101762d44b0a437eb3009eacdb114f7b538ac8))
+* **cargo:** update rust crate reqwest (0.13.5 ➔ 0.13.6) ([#536](https://github.com/krezh/roder/issues/536)) ([6c0a804](https://github.com/krezh/roder/commit/6c0a804ee2b36a11a4901a4768dbc1205080c591))
+* **cargo:** update rust crate serde_json (1.0.157 ➔ 1.0.158) ([#540](https://github.com/krezh/roder/issues/540)) ([8223d5c](https://github.com/krezh/roder/commit/8223d5c1252f267619a0be104c97ad3505494e00))
+* **cargo:** update rust crate sonic-rs (0.5.12 ➔ 0.5.13) ([#539](https://github.com/krezh/roder/issues/539)) ([f9243a1](https://github.com/krezh/roder/commit/f9243a17fefe66a642d911fdae62bdd05ab31671))
+* **cargo:** update rust crate thiserror (2.0.27 ➔ 2.0.28) ([#542](https://github.com/krezh/roder/issues/542)) ([b4317cc](https://github.com/krezh/roder/commit/b4317cc3aa41d4c2fae22fa93e2b4e693c60514a))
+* **cargo:** update rust crate thiserror (2.0.28 ➔ 2.0.29) ([#549](https://github.com/krezh/roder/issues/549)) ([9768550](https://github.com/krezh/roder/commit/9768550973c29e0ecf773d374a273f90317c08f0))
+* **cargo:** update rust crate thiserror (2.0.30 ➔ 2.0.31) ([#552](https://github.com/krezh/roder/issues/552)) ([251ef2a](https://github.com/krezh/roder/commit/251ef2a5f818ccad9dc863d16b25e89f2193ed95))
+* **cargo:** update rust crate thiserror (2.0.31 ➔ 2.0.32) ([#557](https://github.com/krezh/roder/issues/557)) ([3d4e542](https://github.com/krezh/roder/commit/3d4e542142e4396fb8c8e3c315c88f04c6a1273b))
+* **cargo:** update rustwright digest (2390505 ➔ 5a671fc) ([#546](https://github.com/krezh/roder/issues/546)) ([bde6cee](https://github.com/krezh/roder/commit/bde6ceec046880ee4e409338848fad61a00aa59a))
+* **cargo:** update rustwright digest (513a054 ➔ 6fa5edf) ([#548](https://github.com/krezh/roder/issues/548)) ([402d8bf](https://github.com/krezh/roder/commit/402d8bf319080fc99555e7e369125280b301d972))
+* **cargo:** update rustwright digest (5a671fc ➔ 513a054) ([#547](https://github.com/krezh/roder/issues/547)) ([3e5b27b](https://github.com/krezh/roder/commit/3e5b27bc3faeb8da59ae3d88236dde5cc3b99131))
+* **cargo:** update rustwright digest (6fa5edf ➔ a9343a0) ([#550](https://github.com/krezh/roder/issues/550)) ([1537752](https://github.com/krezh/roder/commit/153775293afa95e8a47787ed8def09e04cb455a2))
+* **cargo:** update rustwright digest (ab065ec ➔ e319439) ([#544](https://github.com/krezh/roder/issues/544)) ([e2f2cde](https://github.com/krezh/roder/commit/e2f2cde6b1440b33f6c6c6b41aa11ad8e8932860))
+* **cargo:** update rustwright digest (e319439 ➔ 2390505) ([#545](https://github.com/krezh/roder/issues/545)) ([b53c6af](https://github.com/krezh/roder/commit/b53c6afe9d358c73f1a7f96979276b54345c4fb9))
+* **cargo:** update wasm-bindgen ([#543](https://github.com/krezh/roder/issues/543)) ([8fa2d34](https://github.com/krezh/roder/commit/8fa2d34994f048aa93eb1c2e0f97b5e41612f0fe))
+* **container:** update image ghcr.io/rust-lang/rust (6590ddf ➔ 6b610a3) ([#538](https://github.com/krezh/roder/issues/538)) ([f3424ca](https://github.com/krezh/roder/commit/f3424ca56b9ca639d3968e0ca2019e26f3b1c76e))
+
+
+### Miscellaneous Chores
+
+* **cargo:** lock file maintenance cargo.lock ([#537](https://github.com/krezh/roder/issues/537)) ([6879764](https://github.com/krezh/roder/commit/6879764cbce6f46d53647ea273b107c7bc3fe77f))
+* **cargo:** lock file maintenance cargo.lock ([#541](https://github.com/krezh/roder/issues/541)) ([53d262b](https://github.com/krezh/roder/commit/53d262bc8eecc9e7aa954fa996169c7c8870f0b4))
+* **cargo:** lock file maintenance cargo.lock ([#551](https://github.com/krezh/roder/issues/551)) ([9b0e093](https://github.com/krezh/roder/commit/9b0e09381cf1046395477cafa7f844e28dfdd159))
+* **cargo:** lock file maintenance cargo.lock ([#553](https://github.com/krezh/roder/issues/553)) ([082c43c](https://github.com/krezh/roder/commit/082c43ced5845553e0837da8e1e7e5bb0542e0a9))
+* **cargo:** lock file maintenance cargo.lock ([#554](https://github.com/krezh/roder/issues/554)) ([376600a](https://github.com/krezh/roder/commit/376600a705085db990a91be90969002d85851140))
+* **cargo:** lock file maintenance cargo.lock ([#556](https://github.com/krezh/roder/issues/556)) ([74c9233](https://github.com/krezh/roder/commit/74c92330a598afba378c88a98962f32585fb5c17))
+
 ## [0.2.3](https://github.com/krezh/roder/compare/0.2.2...0.2.3) (2026-12-29)
 
 
